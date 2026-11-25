@@ -71,10 +71,11 @@ func ApplyObsidian(vars map[string]string, themeDir string, lightMode bool) erro
 	}
 
 	css := renderObsidianCSS(themeDir, vars)
+	graphCSS := renderObsidianGraphCSS(vars)
 	var firstErr error
 	appliedCount := 0
 	for _, vault := range vaults {
-		if err := applyObsidianVault(vault, css, lightMode); err != nil {
+		if err := applyObsidianVault(vault, css, graphCSS, lightMode); err != nil {
 			if firstErr == nil {
 				firstErr = fmt.Errorf("vault %s: %w", filepath.Base(vault), err)
 			}
@@ -88,7 +89,7 @@ func ApplyObsidian(vars map[string]string, themeDir string, lightMode bool) erro
 	return nil
 }
 
-func applyObsidianVault(vaultPath string, css []byte, lightMode bool) error {
+func applyObsidianVault(vaultPath string, css, graphCSS []byte, lightMode bool) error {
 	obsidianDir := filepath.Join(vaultPath, ".obsidian")
 	snippetsDir := filepath.Join(obsidianDir, "snippets")
 	if err := os.MkdirAll(snippetsDir, 0o755); err != nil {
@@ -98,6 +99,10 @@ func applyObsidianVault(vaultPath string, css []byte, lightMode bool) error {
 	snippetPath := filepath.Join(snippetsDir, obsidianSnippetName+".css")
 	if err := writeFileAtomic(snippetPath, css); err != nil {
 		return fmt.Errorf("write aether.css snippet: %w", err)
+	}
+	graphPath := filepath.Join(snippetsDir, obsidianGraphSnippetName+".css")
+	if err := writeFileAtomic(graphPath, graphCSS); err != nil {
+		return fmt.Errorf("write %s.css snippet: %w", obsidianGraphSnippetName, err)
 	}
 
 	appearancePath := filepath.Join(obsidianDir, "appearance.json")
@@ -126,15 +131,17 @@ func applyObsidianVault(vaultPath string, css []byte, lightMode bool) error {
 			}
 		}
 	}
-	hasAether := false
-	for _, s := range snippets {
-		if strings.EqualFold(s, obsidianSnippetName) {
-			hasAether = true
-			break
+	for _, name := range []string{obsidianSnippetName, obsidianGraphSnippetName} {
+		found := false
+		for _, s := range snippets {
+			if strings.EqualFold(s, name) {
+				found = true
+				break
+			}
 		}
-	}
-	if !hasAether {
-		snippets = append(snippets, obsidianSnippetName)
+		if !found {
+			snippets = append(snippets, name)
+		}
 	}
 	root["enabledCssSnippets"] = snippets
 	if lightMode {
@@ -226,6 +233,7 @@ func restoreObsidianTheme() error {
 	for _, vault := range vaults {
 		snippetPath := filepath.Join(vault, ".obsidian", "snippets", obsidianSnippetName+".css")
 		_ = os.Remove(snippetPath)
+		_ = os.Remove(filepath.Join(vault, ".obsidian", "snippets", obsidianGraphSnippetName+".css"))
 		appearancePath := filepath.Join(vault, ".obsidian", "appearance.json")
 		_ = restoreBackup(appearancePath)
 	}
