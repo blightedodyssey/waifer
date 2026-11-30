@@ -1,9 +1,11 @@
 package winsys
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -34,15 +36,22 @@ func copyFile(src, dst string) error {
 
 // writeFileAtomic writes data next to path and renames it into place with retry/backoff.
 func writeFileAtomic(path string, data []byte) error {
-	tmp := path + ".aether-tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, data) {
+		return nil
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".aether-*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := renameWithRetry(tmp, path); err != nil {
-		os.Remove(tmp)
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
 		return err
 	}
-	return nil
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return renameWithRetry(tmp.Name(), path)
 }
 
 func renameWithRetry(src, dst string) error {

@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -148,14 +147,7 @@ func cleanStaleSocket(sockPath string) error {
 		return nil
 	}
 
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		os.Remove(pidPath)
-		os.Remove(sockPath)
-		return nil
-	}
-
-	if err := proc.Signal(syscall.Signal(0)); err != nil {
+	if !processAlive(pid) {
 		// Process is dead — clean up stale files
 		os.Remove(pidPath)
 		os.Remove(sockPath)

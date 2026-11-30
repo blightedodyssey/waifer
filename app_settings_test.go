@@ -45,7 +45,7 @@ func TestGetSettingsSelfHealsLeftoverTempPath(t *testing.T) {
 	t.Setenv("USERPROFILE", home)
 
 	app := NewApp()
-	corrupted := `C:\Users\Odyssey\AppData\Local\Temp\TestInstallDefaultWallpapersSkipsMissingConfiguredFolder2498107381\003\missing`
+	corrupted := filepath.Join(t.TempDir(), "missing")
 	if err := app.SaveSettings(map[string]interface{}{
 		wallpaperFolderSetting: corrupted,
 	}); err != nil {

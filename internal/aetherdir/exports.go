@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"aether/internal/platform"
 )
 
 // semanticColorKeys are the named color roles shared by every Waifer export.
@@ -27,7 +29,7 @@ func writeCurrentExport(name, content string) error {
 		return err
 	}
 	path := filepath.Join(CurrentDir(), name)
-	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+	if err := platform.WriteGeneratedText(path, content); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil

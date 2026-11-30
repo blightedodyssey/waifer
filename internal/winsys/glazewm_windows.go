@@ -1,4 +1,4 @@
-﻿//go:build windows
+//go:build windows
 
 package winsys
 
@@ -24,6 +24,10 @@ const (
 	glazeWMGapPx = 3
 )
 
+func glazeWMConfigPath(home string) string {
+	return filepath.Join(home, ".glzr", "glazewm", "config.yaml")
+}
+
 // ApplyGlazeWMTheme updates the focused/unfocused border colors in
 // %USERPROFILE%\.glzr\glazewm\config.yaml and mirrors them into
 // aether-colors.yaml. If config.yaml does not exist, nothing is written.
@@ -32,8 +36,8 @@ func ApplyGlazeWMTheme(vars map[string]string) error {
 	if err != nil {
 		return fmt.Errorf("resolve user home: %w", err)
 	}
-	glazeDir := filepath.Join(home, ".glzr", "glazewm")
-	configPath := filepath.Join(glazeDir, "config.yaml")
+	configPath := glazeWMConfigPath(home)
+	glazeDir := filepath.Dir(configPath)
 
 	data, err := os.ReadFile(configPath)
 	if err != nil {
@@ -70,6 +74,14 @@ func ApplyGlazeWMTheme(vars map[string]string) error {
 		updated += ending
 	}
 	if updated != string(data) {
+		backup := configPath + ".aether-backup"
+		if _, err := os.Stat(backup); os.IsNotExist(err) {
+			if err := copyFile(configPath, backup); err != nil {
+				return fmt.Errorf("back up glazewm config.yaml: %w", err)
+			}
+		} else if err != nil {
+			return fmt.Errorf("check glazewm config.yaml backup: %w", err)
+		}
 		if err := writeFileAtomic(configPath, []byte(updated)); err != nil {
 			return fmt.Errorf("write glazewm config.yaml: %w", err)
 		}

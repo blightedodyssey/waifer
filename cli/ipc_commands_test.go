@@ -141,6 +141,9 @@ func startIPCTestServer(t *testing.T) (string, <-chan ipc.Request) {
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	// Windows keeps the socket in the temp folder (see ipc/socketpath_windows.go).
+	t.Setenv("TMP", home)
+	t.Setenv("TEMP", home)
 	socketPath := ipc.DefaultSocketPath()
 	if !strings.HasPrefix(socketPath, home+string(os.PathSeparator)) {
 		t.Fatalf("refusing to use socket outside temporary HOME: %s", socketPath)

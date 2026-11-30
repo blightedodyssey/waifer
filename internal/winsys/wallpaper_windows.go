@@ -9,6 +9,8 @@ import (
 	"strings"
 	"unsafe"
 
+	"aether/internal/platform"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -39,8 +41,9 @@ func SetWallpaper(path string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return fmt.Errorf("create wallpaper directory: %w", err)
 	}
-	if !strings.EqualFold(src, dst) {
-		if err := copyFile(src, dst); err != nil {
+	unchanged := strings.EqualFold(src, dst) || platform.FilesEqual(src, dst)
+	if !unchanged {
+		if err := platform.CopyFile(src, dst); err != nil {
 			return fmt.Errorf("copy wallpaper: %w", err)
 		}
 	}
@@ -50,11 +53,19 @@ func SetWallpaper(path string) error {
 		return err
 	}
 
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Control Panel\Desktop`, registry.SET_VALUE)
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Control Panel\Desktop`, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return fmt.Errorf("open desktop settings: %w", err)
 	}
 	defer k.Close()
+	if unchanged {
+		current, _, _ := k.GetStringValue("Wallpaper")
+		style, _, _ := k.GetStringValue("WallpaperStyle")
+		tile, _, _ := k.GetStringValue("TileWallpaper")
+		if strings.EqualFold(current, dst) && style == "10" && tile == "0" {
+			return nil
+		}
+	}
 	if err := k.SetStringValue("Wallpaper", dst); err != nil {
 		return fmt.Errorf("store wallpaper path: %w", err)
 	}

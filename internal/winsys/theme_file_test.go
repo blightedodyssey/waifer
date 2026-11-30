@@ -120,12 +120,14 @@ func TestWriteThemeFile_FileWritten(t *testing.T) {
 	}
 	wallpaper := `C:\test\wallpaper.jpg`
 
-	err := WriteThemeFile(vars, wallpaper, false)
+	themePath, err := writeThemeFile(vars, wallpaper, false)
 	if err != nil {
 		t.Fatalf("WriteThemeFile: %v", err)
 	}
 
-	themePath := filepath.Join(localAppData, "Microsoft", "Windows", "Themes", "Aether.theme")
+	if want := filepath.Join(localAppData, "Microsoft", "Windows", "Themes", "Aether.theme"); themePath != want {
+		t.Fatalf("theme path = %q, want %q", themePath, want)
+	}
 	data, err := os.ReadFile(themePath)
 	if err != nil {
 		t.Fatalf("read Aether.theme: %v", err)

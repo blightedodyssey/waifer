@@ -23,6 +23,7 @@
         getLiveApply,
         setLiveApply,
         getLivePending,
+        getLastApplyMilliseconds,
         getTargetsVisible,
         toggleTargetsVisible,
         getSidebarVisible,
@@ -255,6 +256,7 @@
     let redoEnabled = $derived(getCanRedo());
     let liveApply = $derived(getLiveApply());
     let livePending = $derived(getLivePending());
+    let lastApplyMilliseconds = $derived(getLastApplyMilliseconds());
     let applying = $derived(getIsApplying());
     let dirty = $derived(isDirty());
     let targetsVisible = $derived(getTargetsVisible());
@@ -726,6 +728,11 @@
             </span>
         </Switch>
 
+        {#if lastApplyMilliseconds !== null && !applying && !livePending && !dirty}
+            <span class="text-fg-dimmed hidden whitespace-nowrap px-1 font-mono text-[10.5px] md:inline" role="status">
+                Applied in {Math.round(lastApplyMilliseconds)}ms
+            </span>
+        {/if}
         <div class="relative ml-1 flex">
             <button
                 type="button"
@@ -736,9 +743,9 @@
                     ? 'Apply updates to the saved theme folder (Ctrl+Enter applies only)'
                     : 'Apply theme (Ctrl+Enter applies only)'}
             >
-                <span>{applying ? 'Applyingâ€¦' : 'Apply theme'}</span>
+                <span>{applying ? 'Applying…' : 'Apply theme'}</span>
                 {#if !applying}
-                    <KbdInverse>Ctrl â†µ</KbdInverse>
+                    <KbdInverse>Ctrl+Enter</KbdInverse>
                 {/if}
             </button>
             <button
@@ -770,7 +777,7 @@
                         'Ctrl J',
                         saveThemeAsNew
                     )}
-                    {@render menuItem('Apply only', 'Ctrl â†µ', applyTheme)}
+                    {@render menuItem('Apply only', 'Ctrl+Enter', applyTheme)}
                 {/snippet}
                 {@render menuPanel('right', 'min-w-[220px]', applyItems)}
             {/if}

@@ -1,37 +1,17 @@
 ﻿<script lang="ts">
     import {onMount} from 'svelte';
-    import {getSettings, updateSettings, isAppIncluded, setAppIncluded} from '$lib/stores/settings.svelte';
+    import {getSettings, updateSettings} from '$lib/stores/settings.svelte';
     import {showToast, getActiveTab, setActiveTab} from '$lib/stores/ui.svelte';
     import {getIsWindows} from '$lib/stores/platform.svelte';
     import Switch from '$lib/components/shared/Switch.svelte';
+    import DesktopAIAppsSection from './DesktopAIAppsSection.svelte';
+    import TargetsSection from './TargetsSection.svelte';
+    import SourcesSection from './SourcesSection.svelte';
+    import ByokSection from './ByokSection.svelte';
     import type {
         main,
         scheduler as schedulerModels,
     } from '../../../../wailsjs/go/models';
-
-    const appTargets = [
-        {key: 'system', label: 'Windows System Theme'},
-        {key: 'browser', label: 'Browser'},
-        {key: 'win11-start-menu', label: 'Start Menu'},
-        {key: 'win11-notifications', label: 'Notifications'},
-        {key: 'win11-taskbar', label: 'Taskbar'},
-        {key: 'win11-file-explorer', label: 'File Explorer'},
-        {key: 'windows-terminal', label: 'Windows Terminal'},
-        {key: 'vscode', label: 'VS Code / Cursor'},
-        {key: 'vencord', label: 'Discord / Vencord'},
-        {key: 'obsidian', label: 'Obsidian'},
-        {key: 'yasb', label: 'YASB'},
-        {key: 'glazewm', label: 'GlazeWM'},
-    ];
-
-    const aiHarnessTargets = [
-        {key: 'opencode', label: 'OpenCode'},
-        {key: 'hermes', label: 'Hermes'},
-        {key: 'pi', label: 'Pi'},
-        {key: 'claude-code', label: 'Claude Code'},
-        {key: 'jan', label: 'Jan'},
-        {key: 'aider', label: 'Aider'},
-    ];
 
     let choosingFolder = $state(false);
     let wallpaperFolder = $derived(
@@ -44,7 +24,7 @@
     let cliCommand = $state('');
     let isWindows = $state(false);
 
-    // Light/Dark scheduler â€” auto day/night blueprint switching.
+    // Light/Dark scheduler for automatic blueprint switching.
     let scheduler = $state<schedulerModels.Settings>({
         enabled: false,
         light_blueprint: '',
@@ -53,6 +33,7 @@
     });
     let schedulerLoaded = $state(false);
     let schedulerBusy = $state(false);
+    let blueprintNames = $state<string[]>([]);
 
     async function loadScheduler() {
         try {
@@ -218,7 +199,7 @@
                     onclick={chooseWallpaperFolder}
                     disabled={choosingFolder}
                 >
-                    {choosingFolder ? 'Choosingâ€¦' : 'Choose folderâ€¦'}
+                    {choosingFolder ? 'Choosing…' : 'Choose folder…'}
                 </button>
             </div>
         </section>
@@ -243,7 +224,7 @@
                             </div>
                             <p class="text-fg-dimmed mt-[3px] text-[12px]">
                                 Switch between a light and a dark blueprint
-                                automatically. 06:00â€“18:00 local time is light.
+                                automatically. 06:00–18:00 local time is light.
                             </p>
                         </div>
                         <Switch
@@ -283,7 +264,7 @@
                     <div class="flex items-center justify-between gap-4">
                         <p class="text-fg-dimmed text-[11.5px]">
                             {scheduler.mode === 'schedule'
-                                ? 'Following the fixed 06:00â€“18:00 schedule.'
+                                ? 'Following the fixed 06:00–18:00 schedule.'
                                 : 'Following the Windows system light/dark mode.'}
                         </p>
                         <button
@@ -292,7 +273,7 @@
                             onclick={saveScheduler}
                             disabled={schedulerBusy}
                         >
-                            {schedulerBusy ? 'Savingâ€¦' : 'Save'}
+                            {schedulerBusy ? 'Saving…' : 'Save'}
                         </button>
                     </div>
                 </div>
@@ -358,7 +339,7 @@
                             {#if aetherDirStatus?.hasHookScript}
                                 <span class="text-success">Active:</span> theme-set.ps1 / .bat
                             {:else}
-                                No post-apply hook script â€” add
+                                Add a post-apply hook named
                                 <code class="text-fg-secondary font-mono text-[11px]">theme-set.ps1</code>
                                 or
                                 <code class="text-fg-secondary font-mono text-[11px]">theme-set.bat</code>
@@ -413,62 +394,12 @@
         </section>
         {/if}
 
-        <section aria-labelledby="app-targets-heading" class="mt-9">
-            <h2
-                id="app-targets-heading"
-                class="text-fg-dimmed mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em]"
-            >
-                App targets
-            </h2>
-            <p class="text-fg-secondary mb-4 text-[12px]">
-                Choose which apps Waifer updates when you apply a theme.
-            </p>
-            <div class="grid gap-2">
-                {#each appTargets as target}
-                    <div
-                        class="border-border bg-bg-secondary flex items-center justify-between border p-3"
-                    >
-                        <span class="text-fg-primary text-[13px] font-medium">
-                            {target.label}
-                        </span>
-                        <Switch
-                            checked={isAppIncluded(target.key)}
-                            onchange={v => setAppIncluded(target.key, v)}
-                            label={target.label}
-                        />
-                    </div>
-                {/each}
-            </div>
-        </section>
+        <SourcesSection />
+        <ByokSection />
 
         {#if isWindows}
-        <section aria-labelledby="ai-harnesses-heading" class="mt-9">
-            <h2
-                id="ai-harnesses-heading"
-                class="text-fg-dimmed mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em]"
-            >
-                AI Harnesses
-            </h2>
-            <p class="text-fg-secondary mb-4 text-[12px]">
-                Theme AI agent harnesses safely. Configs are backed up and only theme keys are touched.
-            </p>
-            <div class="grid gap-2">
-                {#each aiHarnessTargets as target}
-                    <div
-                        class="border-border bg-bg-secondary flex items-center justify-between border p-3"
-                    >
-                        <span class="text-fg-primary text-[13px] font-medium">
-                            {target.label}
-                        </span>
-                        <Switch
-                            checked={isAppIncluded(target.key)}
-                            onchange={v => setAppIncluded(target.key, v)}
-                            label={target.label}
-                        />
-                    </div>
-                {/each}
-            </div>
-        </section>
+        <TargetsSection />
+        <DesktopAIAppsSection />
         {/if}
     </div>
 </div>

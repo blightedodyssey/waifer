@@ -41,6 +41,11 @@ func NewClient() *Client {
 	return &Client{http: client, cache: newTTLCache(5*time.Minute, 32)}
 }
 
+// NewClientWithHTTP uses the given HTTP client (tests, custom transports).
+func NewClientWithHTTP(client *http.Client) *Client {
+	return &Client{http: client, cache: newTTLCache(5*time.Minute, 32)}
+}
+
 func (c *Client) ClearCache() { c.cache.clear() }
 
 // ListImages lists one public repository directory or image.

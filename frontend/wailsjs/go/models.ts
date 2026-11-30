@@ -149,6 +149,118 @@ export namespace color {
 
 }
 
+export namespace copilot {
+	
+	export class KeyStatus {
+	    provider: string;
+	    baseURL?: string;
+	    model?: string;
+	    hasKey: boolean;
+	    keyHint?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new KeyStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.provider = source["provider"];
+	        this.baseURL = source["baseURL"];
+	        this.model = source["model"];
+	        this.hasKey = source["hasKey"];
+	        this.keyHint = source["keyHint"];
+	    }
+	}
+	export class BYOKStatus {
+	    cloudLLM: KeyStatus;
+	    pixelArt: KeyStatus;
+	
+	    static createFrom(source: any = {}) {
+	        return new BYOKStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cloudLLM = this.convertValues(source["cloudLLM"], KeyStatus);
+	        this.pixelArt = this.convertValues(source["pixelArt"], KeyStatus);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class BYOKUpdate {
+	    target: string;
+	    provider: string;
+	    baseURL?: string;
+	    model?: string;
+	    key?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BYOKUpdate(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.target = source["target"];
+	        this.provider = source["provider"];
+	        this.baseURL = source["baseURL"];
+	        this.model = source["model"];
+	        this.key = source["key"];
+	    }
+	}
+	
+	export class Palette {
+	    palette: string[];
+	    extendedColors: Record<string, string>;
+	    name: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Palette(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.palette = source["palette"];
+	        this.extendedColors = source["extendedColors"];
+	        this.name = source["name"];
+	    }
+	}
+	export class RuntimeStatus {
+	    available: boolean;
+	    modelInstalled: boolean;
+	    runtimeInstalled: boolean;
+	    downloadSizeBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RuntimeStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.available = source["available"];
+	        this.modelInstalled = source["modelInstalled"];
+	        this.runtimeInstalled = source["runtimeInstalled"];
+	        this.downloadSizeBytes = source["downloadSizeBytes"];
+	    }
+	}
+
+}
+
 export namespace favorites {
 	
 	export class Favorite {
@@ -404,6 +516,7 @@ export namespace ipc {
 	    black_point?: number;
 	    white_point?: number;
 	    light_mode?: boolean;
+	    enabled?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Request(source);
@@ -431,6 +544,7 @@ export namespace ipc {
 	        this.black_point = source["black_point"];
 	        this.white_point = source["white_point"];
 	        this.light_mode = source["light_mode"];
+	        this.enabled = source["enabled"];
 	    }
 	}
 	export class Response {
@@ -836,6 +950,30 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class WebUIPackageRequest {
+	    name: string;
+	    url: string;
+	    command: string;
+	    args?: string[];
+	    workDir: string;
+	    iconPath: string;
+	    desktopShortcut: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new WebUIPackageRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.url = source["url"];
+	        this.command = source["command"];
+	        this.args = source["args"];
+	        this.workDir = source["workDir"];
+	        this.iconPath = source["iconPath"];
+	        this.desktopShortcut = source["desktopShortcut"];
+	    }
+	}
 
 }
 
@@ -930,6 +1068,39 @@ export namespace omarchy {
 
 }
 
+export namespace repackager {
+	
+	export class App {
+	    name: string;
+	    url: string;
+	    command: string;
+	    args?: string[];
+	    workDir: string;
+	    iconPath: string;
+	    desktopShortcut: boolean;
+	    slug: string;
+	    exePath?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new App(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.url = source["url"];
+	        this.command = source["command"];
+	        this.args = source["args"];
+	        this.workDir = source["workDir"];
+	        this.iconPath = source["iconPath"];
+	        this.desktopShortcut = source["desktopShortcut"];
+	        this.slug = source["slug"];
+	        this.exePath = source["exePath"];
+	    }
+	}
+
+}
+
 export namespace scheduler {
 	
 	export class Settings {
@@ -977,6 +1148,79 @@ export namespace snapshot {
 	        this.created_at = this.convertValues(source["created_at"], time.Time);
 	        this.files = source["files"];
 	        this.windhawk_mods = source["windhawk_mods"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
+export namespace sources {
+	
+	export class Item {
+	    id?: string;
+	    title: string;
+	    url?: string;
+	    thumb?: string;
+	    colors?: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Item(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.url = source["url"];
+	        this.thumb = source["thumb"];
+	        this.colors = source["colors"];
+	    }
+	}
+	export class Status {
+	    id: string;
+	    name: string;
+	    description: string;
+	    hosts: string[];
+	    local: boolean;
+	    enabled: boolean;
+	    lastSync?: number;
+	    detail?: string;
+	    error?: string;
+	    items?: Item[];
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.hosts = source["hosts"];
+	        this.local = source["local"];
+	        this.enabled = source["enabled"];
+	        this.lastSync = source["lastSync"];
+	        this.detail = source["detail"];
+	        this.error = source["error"];
+	        this.items = this.convertValues(source["items"], Item);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1061,6 +1305,26 @@ export namespace template {
 
 export namespace theme {
 	
+	export class ApplyTimings {
+	    extract_ms: number;
+	    render_ms: number;
+	    windows_native_ms: number;
+	    targets_ms: number;
+	    total_ms: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ApplyTimings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.extract_ms = source["extract_ms"];
+	        this.render_ms = source["render_ms"];
+	        this.windows_native_ms = source["windows_native_ms"];
+	        this.targets_ms = source["targets_ms"];
+	        this.total_ms = source["total_ms"];
+	    }
+	}
 	export class ApplyResult {
 	    success: boolean;
 	    isOmarchy: boolean;
@@ -1068,6 +1332,7 @@ export namespace theme {
 	    applied?: string[];
 	    warnings?: string[];
 	    error?: string;
+	    timings: ApplyTimings;
 	
 	    static createFrom(source: any = {}) {
 	        return new ApplyResult(source);
@@ -1081,8 +1346,28 @@ export namespace theme {
 	        this.applied = source["applied"];
 	        this.warnings = source["warnings"];
 	        this.error = source["error"];
+	        this.timings = this.convertValues(source["timings"], ApplyTimings);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
+	
 	export class Settings {
 	    includeZed: boolean;
 	    includeVscode: boolean;
@@ -1302,6 +1587,37 @@ export namespace wallpaper {
 	        this.name = source["name"];
 	        this.size = source["size"];
 	        this.modTime = source["modTime"];
+	    }
+	}
+
+}
+
+export namespace winsys {
+	
+	export class TargetInfo {
+	    id: string;
+	    name: string;
+	    category: string;
+	    installed: boolean;
+	    mode: string;
+	    supported: boolean;
+	    via?: string;
+	    configPath?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TargetInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.category = source["category"];
+	        this.installed = source["installed"];
+	        this.mode = source["mode"];
+	        this.supported = source["supported"];
+	        this.via = source["via"];
+	        this.configPath = source["configPath"];
 	    }
 	}
 

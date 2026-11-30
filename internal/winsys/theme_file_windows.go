@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"aether/internal/platform"
+
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -16,44 +18,53 @@ import (
 // theme so Personalization > Themes displays "Aether — <Theme Name>" and shows
 // an Aether theme card in the native Windows theme grid.
 func WriteThemeFile(vars map[string]string, wallpaperPath string, lightMode bool) error {
+	if err := publishThemeFile(vars, wallpaperPath, lightMode); err != nil {
+		return err
+	}
+	notifyThemeChange()
+	return nil
+}
+
+func publishThemeFile(vars map[string]string, wallpaperPath string, lightMode bool) error {
+	themePath, err := writeThemeFile(vars, wallpaperPath, lightMode)
+	if err != nil {
+		return err
+	}
+	k, _, err := registry.CreateKey(
+		registry.CURRENT_USER,
+		`Software\Microsoft\Windows\CurrentVersion\Themes`,
+		registry.QUERY_VALUE|registry.SET_VALUE,
+	)
+	if err != nil {
+		return fmt.Errorf("open Themes registry: %w", err)
+	}
+	defer k.Close()
+	if current, _, err := k.GetStringValue("CurrentTheme"); err == nil && current == themePath {
+		return nil
+	}
+	if err := k.SetStringValue("CurrentTheme", themePath); err != nil {
+		return fmt.Errorf("set CurrentTheme: %w", err)
+	}
+	return nil
+}
+
+func writeThemeFile(vars map[string]string, wallpaperPath string, lightMode bool) (string, error) {
 	content := BuildThemeContent(vars, wallpaperPath, lightMode)
 
 	localAppData := os.Getenv("LOCALAPPDATA")
 	if localAppData == "" {
 		home, err := os.UserHomeDir()
 		if err != nil {
-			return fmt.Errorf("resolve user home for LOCALAPPDATA fallback: %w", err)
+			return "", fmt.Errorf("resolve user home for LOCALAPPDATA fallback: %w", err)
 		}
 		localAppData = filepath.Join(home, "AppData", "Local")
 	}
 
 	themePath := filepath.Join(localAppData, "Microsoft", "Windows", "Themes", "Aether.theme")
-	if err := os.MkdirAll(filepath.Dir(themePath), 0o755); err != nil {
-		return fmt.Errorf("create Themes directory: %w", err)
+	if err := platform.WriteGeneratedText(themePath, content); err != nil {
+		return "", fmt.Errorf("write Aether.theme: %w", err)
 	}
-	if err := os.WriteFile(themePath, []byte(content), 0o644); err != nil {
-		return fmt.Errorf("write Aether.theme: %w", err)
-	}
-
-	// Register as the active theme in the registry so Windows picks it up.
-	k, _, err := registry.CreateKey(
-		registry.CURRENT_USER,
-		`Software\Microsoft\Windows\CurrentVersion\Themes`,
-		registry.SET_VALUE,
-	)
-	if err != nil {
-		return fmt.Errorf("open Themes registry: %w", err)
-	}
-	defer k.Close()
-	if err := k.SetStringValue("CurrentTheme", themePath); err != nil {
-		return fmt.Errorf("set CurrentTheme: %w", err)
-	}
-
-	// Broadcast WM_SETTINGCHANGE so the Personalization panel and Explorer
-	// reload the theme list and display the Aether theme card.
-	notifyThemeChange()
-
-	return nil
+	return themePath, nil
 }
 
 // BuildThemeContent generates a valid Windows .theme INI file string without

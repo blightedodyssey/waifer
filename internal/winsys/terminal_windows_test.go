@@ -104,6 +104,33 @@ const realisticSettings = `{
     ],
 }`
 
+func TestApplyWindowsTerminalRepairsAnExternallyChangedTheme(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	_, path := setupTerminalTestEnv(t)
+	if err := os.WriteFile(path, []byte(realisticSettings), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	vars := testPaletteVars()
+	if err := ApplyWindowsTerminal(vars, ""); err != nil {
+		t.Fatal(err)
+	}
+	root, data := readSettings(t, path)
+	if root["theme"] != "Waifer" {
+		t.Fatal("first apply did not select Waifer")
+	}
+	changed := strings.Replace(data, `"theme": "Waifer"`, `"theme": "system"`, 1)
+	if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyWindowsTerminal(vars, ""); err != nil {
+		t.Fatal(err)
+	}
+	root, _ = readSettings(t, path)
+	if root["theme"] != "Waifer" {
+		t.Fatalf("same palette did not restore the selected theme: %v", root["theme"])
+	}
+}
+
 func TestApplyWindowsTerminalPreservesUnrelatedKeys(t *testing.T) {
 	_, settingsPath := setupTerminalTestEnv(t)
 	if err := os.WriteFile(settingsPath, []byte(realisticSettings), 0o644); err != nil {

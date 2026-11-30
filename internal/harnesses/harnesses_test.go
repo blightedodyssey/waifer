@@ -263,7 +263,7 @@ func TestApplyOpenCodeRegistersPluginInOpencodeJSON(t *testing.T) {
 	// Existing opencode.json with plugins array and sensitive keys
 	cfg := map[string]interface{}{
 		"providers": []string{"openai"},
-		"plugins":   []string{"file:///existing/plugin"},
+		"plugins":   []any{"file:///existing/plugin", map[string]any{"package": "example-plugin", "options": map[string]any{"enabled": true}}},
 		"model":     "gpt-4",
 	}
 	raw, _ := json.Marshal(cfg)
@@ -310,16 +310,20 @@ func TestApplyOpenCodeRegistersPluginInOpencodeJSON(t *testing.T) {
 	if !ok {
 		t.Fatalf("plugins type = %T, want []interface{}", resultMap["plugins"])
 	}
-	if len(plugins) != 2 {
-		t.Errorf("plugins len = %d, want 2", len(plugins))
+	if len(plugins) != 3 {
+		t.Fatalf("plugins len = %d, want 3 with the configured plugin intact", len(plugins))
 	}
 	if plugins[0] != "file:///existing/plugin" {
 		t.Errorf("plugins[0] = %v", plugins[0])
 	}
 	pluginDir := filepath.Join(configDir, "plugins", "aether-theme")
 	expected := "file://" + filepath.ToSlash(pluginDir)
-	if plugins[1] != expected {
-		t.Errorf("plugin URI = %v, want %v", plugins[1], expected)
+	configured, ok := plugins[1].(map[string]any)
+	if !ok || configured["package"] != "example-plugin" {
+		t.Fatalf("configured plugin was altered: %v", plugins[1])
+	}
+	if plugins[2] != expected {
+		t.Errorf("plugin URI = %v, want %v", plugins[2], expected)
 	}
 }
 
@@ -392,6 +396,8 @@ func TestApplyOpenCodeRegistersPluginInOpencodeJSONC(t *testing.T) {
 
 func TestApplyHermesCreatesDashboardAndSkin(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
 	t.Setenv("HOME", tmpDir)
 	t.Setenv("USERPROFILE", tmpDir)
 
@@ -423,8 +429,9 @@ func TestApplyHermesCreatesDashboardAndSkin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dashboard theme not created: %v", err)
 	}
-	if !strings.Contains(string(data), "background: #1e1e2e") {
-		t.Error("dashboard theme missing background color")
+	if !strings.Contains(string(data), `background: "#1e1e2e"`) ||
+		!strings.Contains(string(data), `midground: "#cdd6f4"`) {
+		t.Error("dashboard theme is missing its quoted palette")
 	}
 
 	// Verify skin
@@ -433,8 +440,9 @@ func TestApplyHermesCreatesDashboardAndSkin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("skin not created: %v", err)
 	}
-	if !strings.Contains(string(data), "background: #1e1e2e") {
-		t.Error("skin missing background color")
+	if !strings.Contains(string(data), "\ncolors:\n") ||
+		!strings.Contains(string(data), `ui_accent: "#89b4fa"`) {
+		t.Error("skin is missing Hermes color roles")
 	}
 }
 
@@ -467,6 +475,23 @@ func TestApplyPiCreatesThemeAndUpdatesSettings(t *testing.T) {
 	}
 	if len(applied) == 0 {
 		t.Fatal("expected at least one pi target applied")
+	}
+	paletteData, err := os.ReadFile(filepath.Join(piDir, "themes", "aether.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var palette struct {
+		Appearance string            `json:"appearance"`
+		Type       string            `json:"type"`
+		Colors     map[string]string `json:"colors"`
+	}
+	if err := json.Unmarshal(paletteData, &palette); err != nil {
+		t.Fatal(err)
+	}
+	if palette.Appearance != "dark" || palette.Type != "" || len(palette.Colors) != 51 ||
+		palette.Colors["accent"] != "#89b4fa" || palette.Colors["thinkingXhigh"] == "" ||
+		palette.Colors["syntaxPunctuation"] == "" || palette.Colors["toolErrorBg"] == "" {
+		t.Fatalf("unexpected Pi theme format: %+v", palette)
 	}
 
 	// Verify settings.json preserved keys and added theme
@@ -630,7 +655,8 @@ some-other-key: value
 	content := string(data)
 
 	// Verify color was updated
-	if !strings.Contains(content, "user-input-color: #89b4fa") {
+	if !strings.Contains(content, `user-input-color: "#89b4fa"`) ||
+		!strings.Contains(content, `completion-menu-bg-color: "#1e1e2e"`) {
 		t.Error("user-input-color not updated to accent")
 	}
 

@@ -1,12 +1,16 @@
 package browsers
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"aether/internal/platform"
 )
 
 // writeChromiumExtension generates an unpacked Chrome MV3 theme extension
@@ -53,26 +57,24 @@ func chromiumThemeColors(vars map[string]string) map[string][]int {
 	}
 
 	return map[string][]int{
-		"frame":                  rgbArray(bg),
-		"frame_inactive":         rgbArray(surface),
-		"toolbar":                rgbArray(surface),
-		"tab_text":               rgbArray(fg),
-		"tab_background_text":    rgbArray(vars["bright_black"]),
-		"bookmark_text":          rgbArray(fg),
-		"ntp_background":         rgbArray(bg),
-		"ntp_text":               rgbArray(fg),
-		"omnibox_background":     rgbArray(blendHex(bg, "#000000", 0.08)),
-		"omnibox_text":           rgbArray(fg),
-		"button_background":      rgbArray(accent),
+		"frame":               rgbArray(bg),
+		"frame_inactive":      rgbArray(surface),
+		"toolbar":             rgbArray(surface),
+		"tab_text":            rgbArray(fg),
+		"tab_background_text": rgbArray(vars["bright_black"]),
+		"bookmark_text":       rgbArray(fg),
+		"ntp_background":      rgbArray(bg),
+		"ntp_text":            rgbArray(fg),
+		"omnibox_background":  rgbArray(blendHex(bg, "#000000", 0.08)),
+		"omnibox_text":        rgbArray(fg),
+		"button_background":   rgbArray(accent),
 	}
 }
 
 // patchChromiumPreferences patches the "Preferences" JSON in a Chromium profile
 // to set the active theme color and hint.  The write is atomic (write-temp-then-rename).
-// If a sentinel lock file exists (indicating the browser is running), a warning
-// is logged but the preferences are still patched. Preferences are JSON, not a
-// live database, so the risk of corruption is low; the next Chrome start will
-// pick up the new values.
+// File-backed settings are read on the next browser start. Browser frame policy
+// and the Gemini stylesheet are applied separately.
 func patchChromiumPreferences(profilePath string, vars map[string]string) error {
 	prefsPath := filepath.Join(profilePath, "Preferences")
 
@@ -85,8 +87,13 @@ func patchChromiumPreferences(profilePath string, vars map[string]string) error 
 	}
 
 	var prefs map[string]interface{}
-	if err := json.Unmarshal(data, &prefs); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&prefs); err != nil {
 		return fmt.Errorf("parse Preferences: %w", err)
+	}
+	if prefs == nil || decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("parse Preferences: expected one JSON object")
 	}
 
 	// Set color_scheme2 ("dark", "light", "system")
@@ -111,15 +118,19 @@ func patchChromiumPreferences(profilePath string, vars map[string]string) error 
 	}
 	modified = append(modified, '\n')
 
+	if bytes.Equal(data, modified) {
+		return nil
+	}
+	backup := prefsPath + ".aether-backup"
+	if _, err := os.Stat(backup); os.IsNotExist(err) {
+		if err := platform.CopyFile(prefsPath, backup); err != nil {
+			return fmt.Errorf("back up Preferences: %w", err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("check Preferences backup: %w", err)
+	}
 	if err := writeFileAtomic(prefsPath, modified); err != nil {
 		return fmt.Errorf("write Preferences: %w", err)
-	}
-
-	// Warn if Chrome is running — it will not see the change until restart, but
-	// the DWM registry policy should have already applied live.
-	lockPath := filepath.Join(profilePath, "LOCK")
-	if _, err := os.Stat(lockPath); err == nil {
-		return fmt.Errorf("browser is running (LOCK present); Preferences patched but will apply on next start")
 	}
 	return nil
 }

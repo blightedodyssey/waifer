@@ -25,21 +25,23 @@ var (
 	errRegistryTxNotAvailable   = errors.New("registry transactions are not available")
 )
 
-// writeThemeRegistry commits every value in one kernel transaction. If
-// transactions are unavailable (for example on an older or stripped-down
-// Windows image), it falls back to the regular registry API.
+// writeThemeRegistry commits every value in one kernel transaction. If the
+// transaction fails for any reason (KTM unavailable, or a resource manager
+// that is "not started or was shut down", as some profiles report from
+// RegCreateKeyTransactedW), it has been rolled back with nothing written, so
+// the values are written again with the regular registry API.
 func writeThemeRegistry(values []registryValue) error {
 	if len(values) == 0 {
 		return nil
 	}
-	err := writeRegistryTransaction(values)
-	if err == nil {
+	txErr := writeRegistryTransaction(values)
+	if txErr == nil {
 		return nil
 	}
-	if !errors.Is(err, errRegistryTxNotAvailable) {
-		return err
+	if err := writeRegistryDirect(values); err != nil {
+		return fmt.Errorf("%w (registry transaction also failed: %v)", err, txErr)
 	}
-	return writeRegistryDirect(values)
+	return nil
 }
 
 func writeRegistryTransaction(values []registryValue) error {

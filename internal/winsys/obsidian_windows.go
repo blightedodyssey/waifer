@@ -4,6 +4,7 @@ package winsys
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -72,21 +73,13 @@ func ApplyObsidian(vars map[string]string, themeDir string, lightMode bool) erro
 
 	css := renderObsidianCSS(themeDir, vars)
 	graphCSS := renderObsidianGraphCSS(vars)
-	var firstErr error
-	appliedCount := 0
+	var errs []error
 	for _, vault := range vaults {
 		if err := applyObsidianVault(vault, css, graphCSS, lightMode); err != nil {
-			if firstErr == nil {
-				firstErr = fmt.Errorf("vault %s: %w", filepath.Base(vault), err)
-			}
-			continue
+			errs = append(errs, fmt.Errorf("vault %s: %w", filepath.Base(vault), err))
 		}
-		appliedCount++
 	}
-	if appliedCount == 0 && firstErr != nil {
-		return firstErr
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 func applyObsidianVault(vaultPath string, css, graphCSS []byte, lightMode bool) error {
@@ -117,7 +110,11 @@ func applyObsidianVault(vaultPath string, css, graphCSS []byte, lightMode bool) 
 		}
 		backup := appearancePath + ".aether-backup"
 		if _, bErr := os.Stat(backup); os.IsNotExist(bErr) {
-			_ = copyFile(appearancePath, backup)
+			if err := copyFile(appearancePath, backup); err != nil {
+				return fmt.Errorf("back up appearance.json: %w", err)
+			}
+		} else if bErr != nil {
+			return fmt.Errorf("check appearance.json backup: %w", bErr)
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read appearance.json: %w", err)

@@ -2,8 +2,10 @@ package harnesses
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -39,12 +41,12 @@ func applyAider(vars map[string]string) ([]string, []string) {
 	muted := firstHex(vars["bright_black"], "#45475a")
 
 	themeColors := map[string]string{
-		"user-input-color":           accent,
-		"tool-output-color":           fg,
-		"assistant-output-color":      fg,
-		"completion-menu-color":       fg,
-		"completion-menu-bg-color":    bg,
-		"completion-menu-current-color": accent,
+		"user-input-color":                 accent,
+		"tool-output-color":                fg,
+		"assistant-output-color":           fg,
+		"completion-menu-color":            fg,
+		"completion-menu-bg-color":         bg,
+		"completion-menu-current-color":    accent,
 		"completion-menu-current-bg-color": muted,
 	}
 
@@ -58,7 +60,7 @@ func applyAider(vars map[string]string) ([]string, []string) {
 		}
 		for key := range themeColors {
 			if strings.HasPrefix(trimmed, key+":") {
-				lines[i] = fmt.Sprintf("%s: %s", key, themeColors[key])
+				lines[i] = fmt.Sprintf("%s: %q", key, themeColors[key])
 				existingKeys[key] = true
 				break
 			}
@@ -67,9 +69,9 @@ func applyAider(vars map[string]string) ([]string, []string) {
 
 	// Append any missing keys at the end with a marker
 	var missing []string
-	for key, val := range themeColors {
+	for _, key := range slices.Sorted(maps.Keys(themeColors)) {
 		if !existingKeys[key] {
-			missing = append(missing, fmt.Sprintf("%s: %s", key, val))
+			missing = append(missing, fmt.Sprintf("%s: %q", key, themeColors[key]))
 		}
 	}
 

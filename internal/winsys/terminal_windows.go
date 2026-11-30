@@ -3,6 +3,7 @@
 package winsys
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,13 +39,7 @@ var (
 // writer pipeline and the native sync both funnel through
 // ApplyWindowsTerminal, so a single lock is enough to prevent interleaved
 // merges (the original cause of truncated settings files).
-var (
-	terminalMu sync.Mutex
-	// terminalLastOut remembers the last payload written per path so repeated
-	// applies with an unchanged palette are a no-op instead of a file rewrite
-	// (no notification churn, no risk of racing the Terminal's own save).
-	terminalLastOut = map[string]string{}
-)
+var terminalMu sync.Mutex
 
 // terminalSettingsCandidates returns every Windows Terminal settings file that
 // may exist, Store install first, then Preview/Canary and the unpackaged
@@ -156,7 +151,7 @@ func applyTerminalSettingsFile(settingsPath string, scheme, theme map[string]any
 	}
 	encoded = append(encoded, '\n')
 
-	if terminalLastOut[settingsPath] == string(encoded) {
+	if bytes.Equal(raw, encoded) {
 		return nil // already in the desired state; nothing to write
 	}
 
@@ -166,7 +161,6 @@ func applyTerminalSettingsFile(settingsPath string, scheme, theme map[string]any
 	if err := writeFileAtomic(settingsPath, encoded); err != nil {
 		return fmt.Errorf("write Windows Terminal settings: %w", err)
 	}
-	terminalLastOut[settingsPath] = string(encoded)
 	return nil
 }
 

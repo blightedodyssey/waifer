@@ -13,6 +13,7 @@ import (
 //   - {key.strip}    -> value without '#' prefix
 //   - {key.rgb}      -> "r,g,b" decimal
 //   - {key.rgbs}     -> "r g b" space-separated decimal
+//   - {key.hsls}     -> "h s% l%" space-separated HSL triplet
 //   - {key.rgba}     -> "rgba(r, g, b, 1.0)"
 //   - {key.rgba:0.5} -> "rgba(r, g, b, 0.5)"
 //   - {key.yaru}     -> Yaru icon theme name based on hue
@@ -38,6 +39,13 @@ func ReplaceVariable(content, key, value string) string {
 		content = strings.ReplaceAll(content, "{"+key+".rgbs}", rgbsValue)
 	} else {
 		content = strings.ReplaceAll(content, "{"+key+".rgbs}", value)
+	}
+
+	// Replace {key.hsls} (converts hex to an "h s% l%" HSL triplet)
+	if strings.HasPrefix(value, "#") {
+		content = strings.ReplaceAll(content, "{"+key+".hsls}", color.HexToHSLSpaceString(value))
+	} else {
+		content = strings.ReplaceAll(content, "{"+key+".hsls}", value)
 	}
 
 	// Replace {key.rgba} and {key.rgba:N} (converts hex to rgba format)

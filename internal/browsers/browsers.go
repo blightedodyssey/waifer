@@ -28,9 +28,9 @@ type ProfileInfo struct {
 
 // DetectedBrowsers holds the full browser scan result for the UI.
 type DetectedBrowsers struct {
-	Browsers       []BrowserInfo `json:"browsers"`
-	ExtensionPath  string        `json:"extensionPath"`
-	HasExtension   bool          `json:"hasExtension"`
+	Browsers      []BrowserInfo `json:"browsers"`
+	ExtensionPath string        `json:"extensionPath"`
+	HasExtension  bool          `json:"hasExtension"`
 }
 
 const extensionName = "Waifer Live Theme"
@@ -49,20 +49,20 @@ func ExtensionDir() string {
 // Detect scans the filesystem for installed browser profiles.
 func Detect() DetectedBrowsers {
 	var browsers []BrowserInfo
-	
+
 	for _, d := range chromiumDefinitions() {
 		if info := detectChromiumFamily(d); info.HasData {
 			browsers = append(browsers, info)
 		}
 	}
-	
+
 	if info := detectFirefox(); info.HasData {
 		browsers = append(browsers, info)
 	}
-	
+
 	extDir := ExtensionDir()
 	_, hasExt := os.Stat(filepath.Join(extDir, "manifest.json"))
-	
+
 	return DetectedBrowsers{
 		Browsers:      browsers,
 		ExtensionPath: extDir,
@@ -73,6 +73,29 @@ func Detect() DetectedBrowsers {
 // ApplyTheme applies the Aether palette to all detected browsers.  Vars holds
 // the resolved template variables (background, foreground, accent, etc.).
 func ApplyTheme(vars map[string]string) (applied []string, warnings []string) {
+	return applyTheme(vars, applyBrowserFramePolicy)
+}
+
+func applyTheme(vars map[string]string, applyFramePolicy func(map[string]string) (int, error)) (applied []string, warnings []string) {
+	applied, warnings = applyChromiumTheme(vars, "", applyFramePolicy)
+	if prof, err := findFirefoxProfile(); err == nil && prof != "" {
+		if err := writeFirefoxUserChrome(prof, vars); err != nil {
+			warnings = append(warnings, fmt.Sprintf("firefox: %v", err))
+		} else {
+			applied = append(applied, "firefox")
+		}
+	}
+	return applied, warnings
+}
+
+// ApplyChromiumTheme applies the browser targets owned by the Chromium
+// integration. claudeWebCSS is the rendered claude-web.css template (empty
+// when the Claude Web target is off).
+func ApplyChromiumTheme(vars map[string]string, claudeWebCSS string) (applied []string, warnings []string) {
+	return applyChromiumTheme(vars, claudeWebCSS, applyBrowserFramePolicy)
+}
+
+func applyChromiumTheme(vars map[string]string, claudeWebCSS string, applyFramePolicy func(map[string]string) (int, error)) (applied []string, warnings []string) {
 	expectedChromeData := map[string]string{}
 	for _, d := range chromiumDefinitions() {
 		info := detectChromiumFamily(d)
@@ -97,7 +120,7 @@ func ApplyTheme(vars map[string]string) (applied []string, warnings []string) {
 		}
 		warnings = append(warnings, ws...)
 	}
-	
+
 	// Generate the unpacked extension for manual loading.
 	if err := writeChromiumExtension(vars); err != nil {
 		warnings = append(warnings, fmt.Sprintf("browser extension: %v", err))
@@ -105,10 +128,10 @@ func ApplyTheme(vars map[string]string) (applied []string, warnings []string) {
 		applied = append(applied, "browser-extension")
 	}
 
-	// Refresh the WebUI Theme Sync extension (gemini.google.com content
-	// script). Skipped with a non-fatal warning when the extension is not
+	// Refresh the WebUI Theme Sync extension (gemini.google.com and claude.ai
+	// content scripts). Skipped with a non-fatal warning when the extension is not
 	// loaded in Chrome.
-	if err := writeWebUIExtension(vars); err != nil {
+	if err := writeWebUIExtension(vars, claudeWebCSS); err != nil {
 		warnings = append(warnings, fmt.Sprintf("webui extension: %v", err))
 	} else {
 		applied = append(applied, "webui-extension")
@@ -117,21 +140,12 @@ func ApplyTheme(vars map[string]string) (applied []string, warnings []string) {
 	// Native frame/toolbar color via the BrowserThemeColor policy. Running
 	// Chromium-family browsers pick the value up live; browsers that are not
 	// installed are skipped.
-	if written, err := applyBrowserFramePolicy(vars); err != nil {
+	if written, err := applyFramePolicy(vars); err != nil {
 		warnings = append(warnings, fmt.Sprintf("browser frame policy: %v", err))
 	} else if written > 0 {
 		applied = append(applied, "browser-frame-policy")
 	}
-	
-	// Firefox
-	if prof, err := findFirefoxProfile(); err == nil && prof != "" {
-		if err := writeFirefoxUserChrome(prof, vars); err != nil {
-			warnings = append(warnings, fmt.Sprintf("firefox: %v", err))
-		} else {
-			applied = append(applied, "firefox")
-		}
-	}
-	
+
 	return applied, warnings
 }
 
@@ -148,7 +162,7 @@ func chromiumDefinitions() []chromiumDef {
 		home, _ := os.UserHomeDir()
 		appData = filepath.Join(home, "AppData", "Roaming")
 	}
-	
+
 	return []chromiumDef{
 		{name: "chrome", display: "Google Chrome", userData: filepath.Join(localAppData, "Google", "Chrome", "User Data")},
 		{name: "chromium", display: "Chromium", userData: filepath.Join(localAppData, "Chromium", "User Data")},
@@ -172,7 +186,7 @@ func detectChromiumFamily(d chromiumDef) BrowserInfo {
 	if err != nil {
 		return info
 	}
-	
+
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -186,7 +200,7 @@ func detectChromiumFamily(d chromiumDef) BrowserInfo {
 			})
 		}
 	}
-	
+
 	info.HasData = len(info.Profiles) > 0
 	return info
 }

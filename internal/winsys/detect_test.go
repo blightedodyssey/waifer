@@ -50,7 +50,7 @@ func TestDetectFilesystemTargets(t *testing.T) {
 	appData := os.Getenv("APPDATA")
 	localAppData := os.Getenv("LOCALAPPDATA")
 	writeDetectFile(t, filepath.Join(home, ".config", "yasb", "styles.css"))
-	writeDetectFile(t, filepath.Join(home, ".config", "glazewm", "config.yaml"))
+	writeDetectFile(t, filepath.Join(home, ".glzr", "glazewm", "config.yaml"))
 	writeDetectFile(t, filepath.Join(appData, "discord", "settings.json"))
 	writeDetectFile(t, filepath.Join(localAppData, "Vencord", "settings.json"))
 

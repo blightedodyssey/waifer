@@ -7,7 +7,8 @@ import {
 import {loadBlueprintIntoEditor} from '../src/lib/actions/blueprintActions';
 import * as theme from '../src/lib/stores/theme.svelte';
 import {setLiveApply} from '../src/lib/stores/ui.svelte';
-import {getSettings, updateSettings} from '../src/lib/stores/settings.svelte';
+import {getSettings, setAppIncluded, updateSettings} from '../src/lib/stores/settings.svelte';
+import {getIsWindows} from '../src/lib/stores/platform.svelte';
 import {initOmarchyCapabilities} from '../src/lib/stores/omarchy.svelte';
 import {STORAGE_KEYS} from '../src/lib/constants/storage';
 import {
@@ -33,6 +34,7 @@ vi.mock('../src/lib/stores/omarchy.svelte', () => ({
     getOmarchyAvailable: () => false,
     getOmarchyCapabilities: () => ({overrideApps: ['kitty']}),
 }));
+vi.mock('../src/lib/stores/platform.svelte', () => ({getIsWindows: vi.fn()}));
 
 beforeEach(async () => {
     await settle();
@@ -40,12 +42,30 @@ beforeEach(async () => {
     theme.markApplied('');
     theme.setIsApplying(false);
     setLiveApply(false);
+    vi.mocked(getIsWindows).mockReturnValue(false);
     document.documentElement.classList.remove('light-mode');
     vi.mocked(ApplyTheme).mockReset().mockResolvedValue(success);
     vi.mocked(ApplyWallpaperOnly).mockReset().mockResolvedValue(undefined);
     vi.mocked(SaveAndApplyTheme).mockReset().mockResolvedValue(success);
     vi.mocked(DownloadWallpaper).mockReset();
     vi.mocked(initOmarchyCapabilities).mockReset().mockResolvedValue();
+});
+
+test('Windows apply sends explicit opt-outs for all targets shown as off', async () => {
+    vi.mocked(getIsWindows).mockReturnValue(true);
+    updateSettings({includedApps: {browser: true, pi: true}});
+    setAppIncluded('pi', false);
+    setAppIncluded('windows-terminal', false);
+    await applyTheme();
+    expect(getSettings().includedApps?.pi).toBe(false);
+    expect(ApplyTheme).toHaveBeenCalledWith(expect.objectContaining({
+        settings: expect.objectContaining({
+            includedApps: expect.objectContaining({
+                system: true, browser: true, pi: false, 'windows-terminal': false,
+                aider: false, yasb: false, 'webui-apps': false,
+            }),
+        }),
+    }));
 });
 
 test.each(['apply', 'save'] as const)(

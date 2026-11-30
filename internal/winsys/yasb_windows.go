@@ -3,13 +3,17 @@
 package winsys
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // ApplyYasbTheme reads the user's live styles.css, replaces all color values
@@ -18,15 +22,26 @@ import (
 // watcher hot-reloads the new colours immediately, and invokes yasbc reload
 // if the yasbc CLI is available.
 func ApplyYasbTheme(vars map[string]string) error {
+	if err := writeYasbTheme(vars); err != nil {
+		return err
+	}
+	reloadYasb()
+	return nil
+}
+
+func writeYasbTheme(vars map[string]string) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("resolve user home: %w", err)
 	}
 
 	// Probe both possible YASB config locations in priority order.
-	candidates := []string{
-		filepath.Join(home, ".config", "yasb", "styles.css"),
-		filepath.Join(os.Getenv("APPDATA"), "yasb", "styles.css"),
+	candidates := []string{filepath.Join(home, ".config", "yasb", "styles.css")}
+	if appData := os.Getenv("APPDATA"); appData != "" {
+		candidates = append(candidates, filepath.Join(appData, "yasb", "styles.css"))
+	}
+	if config := os.Getenv("YASB_CONFIG_HOME"); filepath.IsAbs(config) {
+		candidates = []string{filepath.Join(config, "styles.css")}
 	}
 
 	var stylesPath string
@@ -36,6 +51,8 @@ func ApplyYasbTheme(vars map[string]string) error {
 			stylesPath = p
 			original = string(data)
 			break
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("read YASB styles.css: %w", err)
 		}
 	}
 
@@ -43,92 +60,115 @@ func ApplyYasbTheme(vars map[string]string) error {
 	if stylesPath == "" {
 		stylesPath = candidates[0]
 		original = defaultYasbStyles()
+		if err := os.MkdirAll(filepath.Dir(stylesPath), 0o755); err != nil {
+			return fmt.Errorf("create YASB config directory: %w", err)
+		}
 	}
 
-	// Build the Aether-to-YASB semantic colour map.
-	colours := yasbColourMap(vars)
-
-	// ... rest continues as before
-	// ------------------------------------------------------------------
-	// 1. Backup on first touch
-	// ------------------------------------------------------------------
+	content := renderYasbStyles(original, vars)
+	if content == original {
+		return nil
+	}
 	backupPath := stylesPath + ".aether.bak"
 	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
 		if err := os.WriteFile(backupPath, []byte(original), 0o644); err != nil {
 			return fmt.Errorf("create styles.css backup: %w", err)
 		}
+	} else if err != nil {
+		return fmt.Errorf("check styles.css backup: %w", err)
 	}
-
-	// ------------------------------------------------------------------
-	// 2. Strip any stale @import for aether-colors.css
-	// ------------------------------------------------------------------
-	content := original
-	content = regexp.MustCompile(`(?m)^\s*@import\s+["']aether-colors\.css["'];?\s*\n?`).ReplaceAllString(content, "")
-
-	// ------------------------------------------------------------------
-	// 3. Replace var(--name) calls with literal hex / rgba values.
-	//    Qt QSS does not understand CSS custom properties, so we inline
-	//    everything.
-	// ------------------------------------------------------------------
-	varReplacements := map[string]string{
-		`var(--bg-color)`:     colours["bg"],
-		`var(--text-color)`:   colours["text"],
-		`var(--accent-color)`: colours["accent"],
-		`var(--border-color)`: colours["border"],
-	}
-	for old, new := range varReplacements {
-		content = strings.ReplaceAll(content, old, new)
-	}
-
-	// ------------------------------------------------------------------
-	// 4. Overwrite the :root block (if present) with updated
-	//    variable definitions.  Even though we inlined var() calls above,
-	//    keeping :root updated avoids drift on the next apply cycle when
-	//    the user might restore from backup.
-	// ------------------------------------------------------------------
-	rootPattern := regexp.MustCompile(`(?s):root\s*\{[^}]*\}`)
-	newRoot := fmt.Sprintf(`:root {
-    --bg-color: %s;
-    --text-color: %s;
-    --accent-color: %s;
-    --border-color: %s;
-}`, colours["bg"], colours["text"], colours["accent"], colours["border"])
-	content = rootPattern.ReplaceAllString(content, newRoot)
-
-	// ------------------------------------------------------------------
-	// 5. Replace remaining hardcoded hex / rgba values that belong to
-	//    the Aether semantic palette.
-	// ------------------------------------------------------------------
-	// 5a. Known accent colours that appear in the default / user template.
-	for _, hex := range []string{"#cba6f7", "#f5c2e7", "#9ccfd8", "#89b4fa"} {
-		content = strings.ReplaceAll(content, hex, colours["accent"])
-		content = strings.ReplaceAll(content, strings.ToUpper(hex), colours["accent"])
-	}
-
-	// 5b. Subtle hover overlay (rgba white → semi-transparent text).
-	hoverRGBA := fmt.Sprintf("rgba(%s, 0.05)", hexToRGB(colours["text"]))
-	content = strings.ReplaceAll(content, "rgba(255, 255, 255, 0.05)", hoverRGBA)
-	hoverRGBAMain := fmt.Sprintf("rgba(%s, 0.05)", hexToRGB(colours["text"]))
-	content = strings.ReplaceAll(content, "rgba(255,255,255,0.05)", hoverRGBAMain)
-
-	// ------------------------------------------------------------------
-	// 6. Atomic write so YASB's watcher triggers a hot reload.
-	// ------------------------------------------------------------------
 	if err := writeFileAtomic(stylesPath, []byte(content)); err != nil {
 		return fmt.Errorf("write styles.css: %w", err)
 	}
 
-	// ------------------------------------------------------------------
-	// 7. Trigger yasbc reload if the CLI is available.
-	// ------------------------------------------------------------------
-	if _, err := exec.LookPath("yasbc"); err == nil {
-		cmd := exec.Command("yasbc", "reload")
+	return nil
+}
+
+var (
+	yasbPywalImport    = regexp.MustCompile(`(?m)^[ \t]*@import[ \t]+["'](?:\.\.[/\\])+\.cache[/\\]wal[/\\]colors\.css["'];?[ \t]*\r?\n?`)
+	yasbManagedPalette = regexp.MustCompile(`(?s)/\* Waifer palette \*/.*?/\* End Waifer palette \*/\r?\n?`)
+	yasbStaleImport    = regexp.MustCompile(`(?m)^[ \t]*@import[ \t]+["']aether-colors\.css["'];?[ \t]*\r?\n?`)
+	yasbRoot           = regexp.MustCompile(`(?s):root\s*\{[^}]*\}`)
+	yasbRootColor      = regexp.MustCompile(`--(bg|text|accent|border)-color\s*:\s*(#[\da-fA-F]{6})\s*;`)
+)
+
+func renderYasbStyles(original string, vars map[string]string) string {
+	if yasbPywalImport.MatchString(original) || yasbManagedPalette.MatchString(original) {
+		content := yasbManagedPalette.ReplaceAllString(original, "")
+		content = yasbPywalImport.ReplaceAllString(content, "")
+		var block strings.Builder
+		block.WriteString("\n/* Waifer palette */\n:root {\n")
+		for _, role := range []string{"background", "foreground", "cursor"} {
+			fmt.Fprintf(&block, "    --%s: %s;\n", role, firstHex(vars[role], "#000000"))
+		}
+		for i := range 16 {
+			role := "color" + strconv.Itoa(i)
+			fmt.Fprintf(&block, "    --%s: %s;\n", role, firstHex(vars[role], "#000000"))
+		}
+		for _, token := range yasbSemanticTokens(vars) {
+			fmt.Fprintf(&block, "    --%s: %s;\n", token[0], token[1])
+		}
+		block.WriteString("}\n/* End Waifer palette */\n")
+		return strings.TrimRight(content, "\r\n") + "\n" + block.String()
+	}
+
+	content := yasbStaleImport.ReplaceAllString(original, "")
+	colours := yasbColourMap(vars)
+	hover := "rgba(" + hexToRGB(colours["text"]) + ", 0.05)"
+	replacements := []string{
+		"rgba(255, 255, 255, 0.05)", hover,
+		"rgba(255,255,255,0.05)", hover,
+	}
+	for _, role := range []string{"bg", "text", "accent", "border"} {
+		replacements = append(replacements, "var(--"+role+"-color)", colours[role])
+	}
+	for _, match := range yasbRootColor.FindAllStringSubmatch(yasbRoot.FindString(content), -1) {
+		replacements = append(replacements, match[2], colours[match[1]])
+		if match[1] == "text" {
+			replacements = append(replacements, "rgba("+hexToRGB(match[2])+", 0.05)", hover)
+		}
+	}
+	for _, hex := range []string{"#cba6f7", "#f5c2e7", "#9ccfd8", "#89b4fa"} {
+		replacements = append(replacements, hex, colours["accent"], strings.ToUpper(hex), colours["accent"])
+	}
+	content = strings.NewReplacer(replacements...).Replace(content)
+	return yasbRoot.ReplaceAllStringFunc(content, func(root string) string {
+		return yasbRootColor.ReplaceAllStringFunc(root, func(property string) string {
+			match := yasbRootColor.FindStringSubmatch(property)
+			return "--" + match[1] + "-color: " + colours[match[1]] + ";"
+		})
+	})
+}
+
+func reloadYasb() {
+	if executable, err := exec.LookPath("yasbc"); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, executable, "reload")
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 		cmd.Stdout = io.Discard
 		cmd.Stderr = io.Discard
 		_ = cmd.Run() // best-effort; don't fail theme apply if reload errors
 	}
 
-	return nil
+}
+
+// yasbSemanticTokens names palette roles so stylesheets can follow the theme's
+// accent and status colours instead of a fixed ANSI slot such as --color6.
+func yasbSemanticTokens(vars map[string]string) [][2]string {
+	pick := func(role, slot string) string {
+		return firstHex(vars[role], firstHex(vars[slot], "#000000"))
+	}
+	return [][2]string{
+		{"accent", pick("accent", "color4")},
+		{"surface", pick("lighter_bg", "color0")},
+		{"muted", pick("bright_black", "color8")},
+		{"selection", pick("selection_background", "color8")},
+		{"success", pick("green", "color2")},
+		{"warning", pick("yellow", "color3")},
+		{"error", pick("red", "color1")},
+		{"info", pick("blue", "color4")},
+	}
 }
 
 // yasbColourMap builds the semantic colour table for YASB from the active

@@ -141,6 +141,22 @@ func (s *Service) loadFromFile(path, filename string) (Blueprint, error) {
 
 	bp.Path = path
 	bp.Filename = filename
+	// Older exports used Unix seconds. Current saves and the UI use milliseconds.
+	if bp.Timestamp >= 1_000_000_000 && bp.Timestamp < 10_000_000_000 {
+		bp.Timestamp *= 1000
+	}
+	if bp.Timestamp < 10_000_000_000 {
+		bp.Timestamp = 0
+		if info, statErr := os.Stat(path); statErr == nil {
+			bp.Timestamp = info.ModTime().UnixMilli()
+		}
+	}
+	if wallpaper := bp.Palette.Wallpaper; wallpaper != "" && filepath.IsLocal(wallpaper) {
+		sibling := filepath.Join(filepath.Dir(path), wallpaper)
+		if platform.FileExists(sibling) {
+			bp.Palette.Wallpaper = sibling
+		}
+	}
 	if bp.Name == "" {
 		bp.Name = strings.TrimSuffix(filename, ".json")
 	}

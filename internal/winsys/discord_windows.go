@@ -3,6 +3,8 @@
 package winsys
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,29 +44,30 @@ func ApplyDiscord(vars map[string]string, themeDir string) error {
 		},
 	}
 
+	if local := os.Getenv("LOCALAPPDATA"); local != "" && !strings.EqualFold(local, appData) {
+		root := filepath.Join(local, "Vencord")
+		clientDirs = append(clientDirs, struct{ root, themesDir, quickCSS string }{
+			root, filepath.Join(root, "themes"), filepath.Join(root, "settings", "quickCss.css"),
+		})
+	}
+
 	installedCount := 0
+	var errs []error
 	for _, client := range clientDirs {
 		if info, err := os.Stat(client.root); err != nil || !info.IsDir() {
 			continue
 		}
 		if err := writeDiscordClientTheme(client.themesDir, client.quickCSS, css); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 		installedCount++
 	}
 
-	// Always ensure Vencord\themes\aether.theme.css and settings\quickCss.css
-	// are written when Discord/Vencord is requested so users can enable it
-	// immediately even on fresh Vencord installs.
 	if installedCount == 0 {
-		vencordThemes := filepath.Join(appData, "Vencord", "themes")
-		vencordQuickCSS := filepath.Join(appData, "Vencord", "settings", "quickCss.css")
-		if err := writeDiscordClientTheme(vencordThemes, vencordQuickCSS, css); err != nil {
-			return err
-		}
+		return fmt.Errorf("no Vencord, Vesktop, or BetterDiscord configuration found")
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func writeDiscordClientTheme(themesDir, quickCSSPath string, css []byte) error {
@@ -72,26 +75,62 @@ func writeDiscordClientTheme(themesDir, quickCSSPath string, css []byte) error {
 		return fmt.Errorf("create Discord themes directory %s: %w", themesDir, err)
 	}
 	themePath := filepath.Join(themesDir, discordThemeFileName)
-	if err := writeFileAtomic(themePath, css); err != nil {
-		return fmt.Errorf("write Discord theme %s: %w", themePath, err)
-	}
-
 	if quickCSSPath != "" {
-		settingsDir := filepath.Dir(quickCSSPath)
-		if err := os.MkdirAll(settingsDir, 0o755); err != nil {
-			return fmt.Errorf("create Vencord settings directory %s: %w", settingsDir, err)
+		previous, err := os.ReadFile(themePath)
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("read previous Discord theme: %w", err)
 		}
-		backup := quickCSSPath + ".aether-backup"
-		if _, err := os.Stat(backup); os.IsNotExist(err) {
-			if _, statErr := os.Stat(quickCSSPath); statErr == nil {
-				_ = copyFile(quickCSSPath, backup)
-			}
-		}
-		if err := writeFileAtomic(quickCSSPath, css); err != nil {
+		if err := mergeDiscordQuickCSS(quickCSSPath, css, previous); err != nil {
 			return fmt.Errorf("write Vencord quickCss.css: %w", err)
 		}
 	}
+	if err := writeFileAtomic(themePath, css); err != nil {
+		return fmt.Errorf("write Discord theme %s: %w", themePath, err)
+	}
 	return nil
+}
+
+func mergeDiscordQuickCSS(path string, css, previous []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	const start = "/* Waifer managed theme */\n"
+	const end = "/* End Waifer managed theme */\n"
+	user := raw
+	before, managed, hasManaged := bytes.Cut(raw, []byte(start))
+	if hasManaged {
+		_, after, foundEnd := bytes.Cut(managed, []byte(end))
+		if !foundEnd {
+			return fmt.Errorf("could not find the end of the Waifer managed CSS")
+		}
+		user = append(bytes.Clone(before), after...)
+	} else if len(previous) > 0 && bytes.HasPrefix(raw, previous) {
+		user = raw[len(previous):]
+	}
+	// Put custom CSS last so it can override the generated palette.
+	out := []byte(start)
+	out = append(out, bytes.TrimRight(css, "\r\n")...)
+	out = append(out, '\n')
+	out = append(out, end...)
+	out = append(out, user...)
+	if bytes.Equal(raw, out) {
+		return nil
+	}
+	backup := path + ".aether-backup"
+	if _, backupErr := os.Stat(backup); os.IsNotExist(backupErr) {
+		if err == nil {
+			if err := copyFile(path, backup); err != nil {
+				return fmt.Errorf("back up existing quick CSS: %w", err)
+			}
+		}
+	} else if backupErr != nil {
+		return backupErr
+	}
+	return writeFileAtomic(path, out)
 }
 
 func renderDiscordCSS(themeDir string, vars map[string]string) []byte {

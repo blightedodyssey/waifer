@@ -57,7 +57,7 @@ func TestRenderWebUIManifest(t *testing.T) {
 	for _, want := range []string{
 		`"manifest_version": 3`,
 		`"name": "Waifer WebUI Theme Sync"`,
-		`"version": "1.1.0"`,
+		`"version": "1.2.0"`,
 		`"content_scripts"`,
 		`"js": [`,
 		`"content.js"`,
@@ -65,6 +65,8 @@ func TestRenderWebUIManifest(t *testing.T) {
 		`"waifer-webui.css"`,
 		`"run_at": "document_start"`,
 		`https://gemini.google.com/*`,
+		`"claude-web.css"`,
+		`https://claude.ai/*`,
 		`"web_accessible_resources"`,
 	} {
 		if !strings.Contains(first, want) {
@@ -75,7 +77,9 @@ func TestRenderWebUIManifest(t *testing.T) {
 
 func TestWebUIContentScriptHotSwapsWithoutReload(t *testing.T) {
 	for _, want := range []string{
-		`chrome.runtime.getURL("waifer-webui.css")`,
+		`"waifer-webui.css"`,
+		`location.hostname === "claude.ai" ? "claude-web.css"`,
+		`chrome.runtime.getURL(file)`,
 		`cache: "no-store"`,
 		"1500",
 		`"waifer-webui-live"`,
@@ -93,7 +97,7 @@ func TestWriteWebUIExtension(t *testing.T) {
 
 	// A missing extension directory must be reported (non-fatal) without
 	// creating anything on disk.
-	if err := writeWebUIExtension(map[string]string{"background": "#000000"}); err == nil {
+	if err := writeWebUIExtension(map[string]string{"background": "#000000"}, ""); err == nil {
 		t.Fatal("expected an error when the extension directory is missing")
 	} else if !strings.Contains(err.Error(), "chrome-webui-ext") {
 		t.Errorf("error should name the extension directory, got: %v", err)
@@ -118,7 +122,8 @@ func TestWriteWebUIExtension(t *testing.T) {
 		"accent":     "#89b4fa",
 		"dark_bg":    "#181825",
 	}
-	if err := writeWebUIExtension(vars); err != nil {
+	const claudeCSS = ":root { --bg-100: 240.0 21.1% 14.9% !important; }"
+	if err := writeWebUIExtension(vars, claudeCSS); err != nil {
 		t.Fatalf("writeWebUIExtension: %v", err)
 	}
 
@@ -146,10 +151,15 @@ func TestWriteWebUIExtension(t *testing.T) {
 		t.Errorf("waifer-webui.css missing background var:\n%s", css)
 	}
 
+	claude, err := os.ReadFile(filepath.Join(extDir, claudeWebCSSFile))
+	if err != nil || string(claude) != claudeCSS {
+		t.Errorf("claude-web.css = %q, %v; want the rendered template", claude, err)
+	}
+
 	// Re-applying must be byte-identical (no manifest churn for a loaded
 	// unpacked extension).
 	before, _ := os.ReadFile(filepath.Join(extDir, "manifest.json"))
-	if err := writeWebUIExtension(vars); err != nil {
+	if err := writeWebUIExtension(vars, claudeCSS); err != nil {
 		t.Fatalf("second writeWebUIExtension: %v", err)
 	}
 	after, _ := os.ReadFile(filepath.Join(extDir, "manifest.json"))
@@ -157,16 +167,16 @@ func TestWriteWebUIExtension(t *testing.T) {
 		t.Errorf("second apply changed manifest.json")
 	}
 
-	// Atomic writes leave exactly the three owned files, no .tmp leftovers.
+	// Atomic writes leave exactly the four owned files, no .tmp leftovers.
 	entries, err := os.ReadDir(extDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 3 {
+	if len(entries) != 4 {
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
 			names = append(names, e.Name())
 		}
-		t.Errorf("extension dir should contain exactly manifest.json, content.js and waifer-webui.css, got %v", names)
+		t.Errorf("extension dir should contain exactly manifest.json, content.js, waifer-webui.css and claude-web.css, got %v", names)
 	}
 }

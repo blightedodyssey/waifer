@@ -4,12 +4,14 @@
     import HeaderBar from '$lib/components/layout/HeaderBar.svelte';
     import ActionBar from '$lib/components/layout/ActionBar.svelte';
     import TargetAppsStrip from '$lib/components/layout/TargetAppsStrip.svelte';
+    import FirstRunGate from '$lib/components/onboarding/FirstRunGate.svelte';
     import ThemeEditor from '$lib/components/editor/ThemeEditor.svelte';
     import WallhavenBrowser from '$lib/components/wallhaven/WallhavenBrowser.svelte';
     import GitHubBrowser from '$lib/components/github/GitHubBrowser.svelte';
     import LocalBrowser from '$lib/components/local/LocalBrowser.svelte';
     import FavoritesView from '$lib/components/favorites/FavoritesView.svelte';
     import BlueprintsView from '$lib/components/blueprints/BlueprintsView.svelte';
+    import RepackagerView from '$lib/components/repackager/RepackagerView.svelte';
     import OmarchyThemes from '$lib/components/blueprints/OmarchyThemes.svelte';
     import SettingsView from '$lib/components/settings/SettingsView.svelte';
     import AboutView from '$lib/components/layout/AboutView.svelte';
@@ -51,6 +53,7 @@
         'local',
         'favorites',
         'blueprints',
+        'repackager',
         'system',
         'settings',
         'about',
@@ -583,6 +586,8 @@
                     <FavoritesView />
                 {:else if activeTab === 'blueprints'}
                     <BlueprintsView />
+                {:else if activeTab === 'repackager'}
+                    <RepackagerView />
                 {:else if activeTab === 'system'}
                     <OmarchyThemes />
                 {:else if activeTab === 'settings'}
@@ -606,6 +611,7 @@
         onclose={closeCommandPalette}
     />
     <ExternalImportDialog />
+    <FirstRunGate />
     <ApplySaveDialog
         open={getApplySaveDialogOpen()}
         onclose={() => setApplySaveDialogOpen(false)}

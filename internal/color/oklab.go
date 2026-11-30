@@ -62,6 +62,19 @@ func RGBToOKLab(rgb RGB) OKLab {
 // OKLabToRGB converts an OKLab color back to RGB (0-255 per channel).
 // Out-of-gamut values are clamped to the sRGB gamut.
 func OKLabToRGB(lab OKLab) RGB {
+	rgb := oklabToLinearRGB(lab)
+	return RGB{
+		R: math.Round(linearToSrgb(clamp01(rgb.R)) * 255),
+		G: math.Round(linearToSrgb(clamp01(rgb.G)) * 255),
+		B: math.Round(linearToSrgb(clamp01(rgb.B)) * 255),
+	}
+}
+
+func clamp01(value float64) float64 {
+	return math.Max(0, math.Min(1, value))
+}
+
+func oklabToLinearRGB(lab OKLab) RGB {
 	// OKLab to LMS (inverse of M2)
 	l_ := lab.L + 0.3963377774*lab.A + 0.2158037573*lab.B
 	m_ := lab.L - 0.1055613458*lab.A - 0.0638541728*lab.B
@@ -73,20 +86,10 @@ func OKLabToRGB(lab OKLab) RGB {
 	s := s_ * s_ * s_
 
 	// LMS to linear RGB (inverse of M1)
-	r := +4.0767416621*l - 3.3077115913*m + 0.2309699292*s
-	g := -1.2684380046*l + 2.6097574011*m - 0.3413193965*s
-	b := -0.0041960863*l - 0.7034186147*m + 1.7076147010*s
-
-	// Gamut clamp to [0, 1]
-	r = math.Max(0, math.Min(1, r))
-	g = math.Max(0, math.Min(1, g))
-	b = math.Max(0, math.Min(1, b))
-
-	// Linear to sRGB, then scale to 0-255
 	return RGB{
-		R: math.Round(linearToSrgb(r) * 255),
-		G: math.Round(linearToSrgb(g) * 255),
-		B: math.Round(linearToSrgb(b) * 255),
+		R: +4.0767416621*l - 3.3077115913*m + 0.2309699292*s,
+		G: -1.2684380046*l + 2.6097574011*m - 0.3413193965*s,
+		B: -0.0041960863*l - 0.7034186147*m + 1.7076147010*s,
 	}
 }
 

@@ -2,6 +2,7 @@ package theme
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"aether/internal/aetherdir"
 	"aether/internal/color"
@@ -90,6 +92,28 @@ type Settings struct {
 	SelectedNeovimConfig string          `json:"selectedNeovimConfig"`
 	IncludedApps         map[string]bool `json:"includedApps,omitempty"`
 	ExcludedApps         map[string]bool `json:"excludedApps,omitempty"`
+	detectedApps         map[string]bool
+	exportWebUIApps      bool
+}
+
+var detectedApplyTargets = []string{
+	"win11-start-menu", "win11-notifications", "win11-taskbar", "win11-file-explorer",
+	"browser", "yasb", "glazewm", "windhawk", "discord", "vencord",
+	"opencode", "hermes", "pi", "claude-code", "jan", "aider",
+	"claude-desktop", "chatgpt-desktop", "claude-web",
+}
+
+// paletteTargets returns the opted-in catalog targets that winsys themes
+// through a generated file. They are opt-in only: onboarding or Settings
+// must switch them on explicitly.
+func (s Settings) paletteTargets() map[string]bool {
+	enabled := make(map[string]bool)
+	for _, id := range winsys.PaletteFileTargetIDs() {
+		if s.IncludedApps[id] {
+			enabled[id] = true
+		}
+	}
+	return enabled
 }
 
 // includesApp combines three sources of truth, in order: explicit exclusions,
@@ -110,31 +134,22 @@ func (s Settings) includesApp(app string) bool {
 		}
 		return true
 	}
+	if app == "webui-apps" {
+		if enabled, explicit := s.IncludedApps[app]; explicit {
+			return enabled
+		}
+		return s.exportWebUIApps
+	}
 
 	// Presence-first targets: shell stylers, browser, bar/WM and AI harnesses.
 	// An explicit IncludedApps entry (true or false) is the user's choice;
 	// otherwise winsys.Detect() decides from the local installation.
-	optInTargets := map[string]bool{
-		"win11-start-menu":    true,
-		"win11-notifications": true,
-		"win11-taskbar":       true,
-		"win11-file-explorer": true,
-		"browser":             true,
-		"yasb":                true,
-		"glazewm":             true,
-		"windhawk":            true,
-		"discord":             true,
-		"vencord":             true,
-		"opencode":            true,
-		"hermes":              true,
-		"pi":                  true,
-		"claude-code":         true,
-		"jan":                 true,
-		"aider":               true,
-	}
-	if optInTargets[app] {
+	if isDetectedApplyTarget(app) {
 		if enabled, ok := s.IncludedApps[app]; ok {
 			return enabled
+		}
+		if s.detectedApps != nil {
+			return s.detectedApps[app]
 		}
 		return winsys.Detect()[app]
 	}
@@ -182,27 +197,31 @@ func (s Settings) includesApp(app string) bool {
 // toggles explicitly so a bare `Settings{}` does not silently drop editor
 // integrations from the output.
 func DefaultApplySettings() Settings {
+	saved, _ := platform.ReadJSON[Settings](filepath.Join(platform.ConfigDir(), "settings.json"))
 	return Settings{
-		IncludeZed:    true,
-		IncludeVscode: true,
-		IncludeNeovim: true,
+		IncludeZed:      true,
+		IncludeVscode:   true,
+		IncludeNeovim:   true,
+		exportWebUIApps: saved.includesApp("webui-apps"),
 	}
 }
 
 // ApplyResult is returned by ApplyTheme with the outcome of theme application.
 type ApplyResult struct {
-	Success   bool     `json:"success"`
-	IsOmarchy bool     `json:"isOmarchy"`
-	ThemePath string   `json:"themePath"`
-	Applied   []string `json:"applied,omitempty"`
-	Warnings  []string `json:"warnings,omitempty"`
-	Error     string   `json:"error,omitempty"`
+	Success   bool         `json:"success"`
+	IsOmarchy bool         `json:"isOmarchy"`
+	ThemePath string       `json:"themePath"`
+	Applied   []string     `json:"applied,omitempty"`
+	Warnings  []string     `json:"warnings,omitempty"`
+	Error     string       `json:"error,omitempty"`
+	Timings   ApplyTimings `json:"timings"`
 }
 
 // Writer processes templates from an embed.FS and generates theme files.
 type Writer struct {
 	templatesFS  embed.FS
 	templatesDir string // root directory name inside the embed.FS (e.g. "templates")
+	compiled     compiledTemplates
 }
 
 // NewWriter creates a Writer that reads templates from the given embed.FS.
@@ -211,6 +230,7 @@ func NewWriter(fsys embed.FS, dir string) *Writer {
 	return &Writer{
 		templatesFS:  fsys,
 		templatesDir: dir,
+		compiled:     compileTemplates(fsys, dir),
 	}
 }
 
@@ -231,6 +251,53 @@ func prepareThemeDir(targetDir string, state *ThemeState) (string, error) {
 		return "", nil
 	}
 
+	// Sources may be inside the live backgrounds directory, including symlinks.
+	sources := append([]string{state.WallpaperPath}, state.AdditionalImages...)
+	if original := state.OriginalWallpaperPath; original != "" && original != state.WallpaperPath {
+		found := false
+		for _, source := range sources {
+			if source == original {
+				found = true
+				break
+			}
+		}
+		if !found {
+			sources = append(sources, original)
+		}
+	}
+	type backgroundSource struct {
+		path  string
+		index int
+	}
+	seen := make(map[string]string, len(sources))
+	unique := make([]backgroundSource, 0, len(sources))
+	for i, src := range sources {
+		if i == 0 && src == "" {
+			continue
+		}
+		name := filepath.Base(src)
+		key := name
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(name)
+		}
+		if previous, ok := seen[key]; ok {
+			// A repeated path is the same file, so stage it once.
+			if previous == src {
+				continue
+			}
+			return "", fmt.Errorf("background basename collision %q: %q and %q", name, previous, src)
+		}
+		seen[key] = src
+		unique = append(unique, backgroundSource{path: src, index: i})
+	}
+	wallpaperDest := ""
+	if state.WallpaperPath != "" {
+		wallpaperDest = filepath.Join(bgDir, filepath.Base(state.WallpaperPath))
+	}
+	if backgroundsUnchanged(bgDir, seen) {
+		return wallpaperDest, nil
+	}
+
 	mediaDir, err := os.MkdirTemp(targetDir, ".backgrounds-")
 	if err != nil {
 		return "", fmt.Errorf("stage theme backgrounds: %w", err)
@@ -248,34 +315,9 @@ func prepareThemeDir(targetDir string, state *ThemeState) (string, error) {
 		return "", fmt.Errorf("stage theme backgrounds: %w", err)
 	}
 
-	// Sources may be inside the live backgrounds directory, including symlinks.
-	sources := append([]string{state.WallpaperPath}, state.AdditionalImages...)
-	if original := state.OriginalWallpaperPath; original != "" && original != state.WallpaperPath {
-		found := false
-		for _, source := range sources {
-			if source == original {
-				found = true
-				break
-			}
-		}
-		if !found {
-			sources = append(sources, original)
-		}
-	}
-	seen := make(map[string]string, len(sources))
-	for i, src := range sources {
-		if i == 0 && src == "" {
-			continue
-		}
+	for _, source := range unique {
+		src, i := source.path, source.index
 		name := filepath.Base(src)
-		if previous, ok := seen[name]; ok {
-			// A repeated path is the same file, so stage it once.
-			if previous == src {
-				continue
-			}
-			return "", fmt.Errorf("background basename collision %q: %q and %q", name, previous, src)
-		}
-		seen[name] = src
 		if err := platform.CopyFile(src, filepath.Join(staging, name)); err != nil {
 			if i == 0 {
 				return "", fmt.Errorf("copy wallpaper %q: %w", src, err)
@@ -299,10 +341,6 @@ func prepareThemeDir(targetDir string, state *ThemeState) (string, error) {
 		return "", fmt.Errorf("install theme backgrounds: %w", err)
 	}
 
-	wallpaperDest := ""
-	if state.WallpaperPath != "" {
-		wallpaperDest = filepath.Join(bgDir, filepath.Base(state.WallpaperPath))
-	}
 	return wallpaperDest, nil
 }
 
@@ -322,8 +360,8 @@ func (w *Writer) applyEditorThemes(
 			}
 		}
 	}
-	if includeVscode || len(appOverrides["vscode"]) > 0 {
-		if err := ApplyVSCodeTheme(w.templatesFS, w.templatesDir, variables); err != nil {
+	if includeVscode || (runtime.GOOS != "windows" && len(appOverrides["vscode"]) > 0) {
+		if err := w.applyVSCodeTheme(mergeTemplateVariables(variables, appOverrides["vscode"], nil)); err != nil {
 			return fmt.Errorf("apply VSCode theme: %w", err)
 		}
 	}
@@ -350,7 +388,7 @@ func (w *Writer) processOmarchyV4Templates(
 		return err
 	}
 
-	names, err := template.ListTemplates(w.templatesFS, w.templatesDir)
+	names, err := w.templateNames()
 	if err != nil {
 		return fmt.Errorf("list templates: %w", err)
 	}
@@ -476,7 +514,19 @@ func (w *Writer) generateOmarchyTheme(state *ThemeState, settings Settings, outp
 }
 
 // ApplyTheme generates all theme files and applies the theme to the system.
-func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult, error) {
+func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (result *ApplyResult, applyErr error) {
+	start := time.Now()
+	var timings ApplyTimings
+	defer func() {
+		if result != nil {
+			timings.TotalMS = milliseconds(time.Since(start))
+			result.Timings = timings
+		}
+	}()
+	applyLock.Lock()
+	defer applyLock.Unlock()
+	renderStart := time.Now()
+	settings = settings.detectOnce()
 	state, err := materializeWallpaper(state)
 	if err != nil {
 		log.Printf("[ApplyTheme] materializeWallpaper error: %v", err)
@@ -502,6 +552,7 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 			log.Printf("[ApplyTheme] generateOmarchyTheme error: %v", err)
 			return &ApplyResult{Success: false, IsOmarchy: true, ThemePath: themeDir, Error: err.Error()}, err
 		}
+		timings.RenderMS = milliseconds(time.Since(renderStart))
 		return &ApplyResult{Success: true, IsOmarchy: true, ThemePath: themeDir}, nil
 	}
 
@@ -529,11 +580,13 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 		log.Printf("[ApplyTheme] applyEditorThemes error: %v", err)
 		return &ApplyResult{Success: false, ThemePath: themeDir, Error: err.Error()}, err
 	}
-	if err := template.ProcessCustomApps(themeDir, variables); err != nil {
+	customHooks, err := template.PrepareCustomApps(themeDir, variables)
+	if err != nil {
 		wrapped := fmt.Errorf("process custom apps: %w", err)
 		log.Printf("[ApplyTheme] %v", wrapped)
 		return &ApplyResult{Success: false, ThemePath: themeDir, Error: wrapped.Error()}, wrapped
 	}
+	timings.RenderMS = milliseconds(time.Since(renderStart))
 
 	winResult, err := winsys.Apply(winsys.Options{
 		Variables:                 variables,
@@ -542,6 +595,7 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 		ThemeDir:                  themeDir,
 		IncludeSystem:             settings.includesApp("system"),
 		IncludeTerminal:           settings.includesApp("windows-terminal"),
+		IncludeAlacritty:          settings.includesApp("alacritty"),
 		IncludeNeovim:             settings.includesApp("neovim"),
 		IncludeZed:                settings.includesApp("zed"),
 		IncludeDiscord:            settings.includesApp("vencord") || settings.includesApp("discord"),
@@ -559,7 +613,14 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 		IncludeClaudeCode:         settings.includesApp("claude-code"),
 		IncludeJan:                settings.includesApp("jan"),
 		IncludeAider:              settings.includesApp("aider"),
+		IncludeWebUIApps:          settings.includesApp("webui-apps"),
+		IncludeClaudeDesktop:      settings.includesApp("claude-desktop"),
+		IncludeChatGPTDesktop:     settings.includesApp("chatgpt-desktop"),
+		IncludeGlobalChrome:       settings.includesApp("dwm-chrome"),
+		PaletteTargets:            settings.paletteTargets(),
 	})
+	timings.WindowsNativeMS = milliseconds(winResult.NativeTime)
+	timings.TargetsMS = milliseconds(winResult.TargetTime)
 	if err != nil {
 		log.Printf("[ApplyTheme] windows theme application error: %v", err)
 		return &ApplyResult{
@@ -574,7 +635,8 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 		log.Printf("[ApplyTheme] windows theme application warning: %s", warning)
 	}
 
-	// Phase 5: Write canonical current theme state, render user templates, run hook.
+	exportStart := time.Now()
+	// Publish current media, user templates and standalone exports before timers and hooks.
 	if err := writeAetherCurrentState(variables, state.WallpaperPath); err != nil {
 		log.Printf("[ApplyTheme] aether current state error: %v", err)
 		winResult.Warnings = append(winResult.Warnings, err.Error())
@@ -585,6 +647,33 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 		log.Printf("[ApplyTheme] live exports warning: %v", err)
 		winResult.Warnings = append(winResult.Warnings, err.Error())
 	}
+	timings.TargetsMS += milliseconds(time.Since(exportStart))
+	aetherHook := aetherdir.PrepareHook()
+	var runHooks func(func() bool)
+	if winResult.Reload != nil || len(customHooks) > 0 || aetherHook != nil {
+		runHooks = func(current func() bool) {
+			if winResult.Reload != nil && current() {
+				winResult.Reload()
+			}
+			for _, hook := range customHooks {
+				if !current() {
+					return
+				}
+				if err := hook(); err != nil {
+					log.Printf("[ApplyTheme] custom post-apply hook: %v", err)
+				}
+			}
+			if aetherHook != nil && current() {
+				aetherHook()
+			}
+		}
+	}
+	if winResult.Notify != nil {
+		notifyStart := time.Now()
+		winResult.Notify()
+		timings.WindowsNativeMS += milliseconds(time.Since(notifyStart))
+	}
+	schedulePostApply(runHooks)
 
 	return &ApplyResult{
 		Success:   true,
@@ -594,22 +683,13 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (*ApplyResult,
 	}, nil
 }
 
-// writeAetherCurrentState populates %LOCALAPPDATA%\Aether\current\ with the
-// canonical theme snapshot: colors.toml, theme.md, wallpaper, and renders any
-// user drop-in templates from %LOCALAPPDATA%\Aether\templates\.  Finally it
-// runs the post-apply hook if one exists.
+// writeAetherCurrentState publishes current media and renders user drop-in
+// templates before the canonical exports are written.
 func writeAetherCurrentState(vars map[string]string, wallpaperPath string) error {
 	if err := aetherdir.Ensure(); err != nil {
 		return err
 	}
 
-	// Write canonical colors.toml and theme.md
-	if err := aetherdir.WriteColorsToml(vars); err != nil {
-		return fmt.Errorf("write colors.toml: %w", err)
-	}
-	if err := aetherdir.WriteThemeMeta(vars, ""); err != nil {
-		return fmt.Errorf("write theme.md: %w", err)
-	}
 	if err := aetherdir.WriteWallpaper(wallpaperPath); err != nil {
 		return fmt.Errorf("write wallpaper: %w", err)
 	}
@@ -624,18 +704,7 @@ func writeAetherCurrentState(vars map[string]string, wallpaperPath string) error
 	if err != nil {
 		return fmt.Errorf("parse user templates: %w", err)
 	}
-	if errs := aetherdir.RenderAll(templates); len(errs) > 0 {
-		for _, e := range errs {
-			log.Printf("[ApplyTheme] user template error: %v", e)
-		}
-	}
-
-	// Run post-apply hook (background, CREATE_NO_WINDOW, 10s timeout)
-	if err := aetherdir.RunHook(); err != nil {
-		log.Printf("[ApplyTheme] hook warning: %v", err)
-	}
-
-	return nil
+	return errors.Join(aetherdir.RenderAll(templates)...)
 }
 
 // GenerateOnly generates theme files to the specified output path without
@@ -671,7 +740,7 @@ func (w *Writer) GenerateOnly(state *ThemeState, settings Settings, outputPath s
 	// Generate VSCode extension into the export directory
 	vscodeDir := filepath.Join(targetDir, "vscode-extension")
 	if settings.includesApp("vscode") || len(state.AppOverrides["vscode"]) > 0 {
-		if err := processVSCodeExtension(w.templatesFS, w.templatesDir, vscodeDir, variables); err != nil {
+		if err := w.processVSCodeExtension(vscodeDir, variables); err != nil {
 			return fmt.Errorf("export VSCode extension: %w", err)
 		}
 	} else if err := os.RemoveAll(vscodeDir); err != nil {
@@ -930,7 +999,7 @@ func (w *Writer) processTemplates(
 	globalOverrides map[string]string,
 	iconThemes ...icontheme.Selection,
 ) error {
-	names, err := template.ListTemplates(w.templatesFS, w.templatesDir)
+	names, err := w.templateNames()
 	if err != nil {
 		return fmt.Errorf("list templates: %w", err)
 	}
@@ -983,17 +1052,6 @@ func (w *Writer) processTemplate(
 	appOverrides map[string]map[string]string,
 	globalOverrides map[string]string,
 ) error {
-	// Check for custom override in ~/.config/aether/custom/ first
-	content, isCustom := template.ReadCustomOverride(fileName)
-	if !isCustom {
-		var err error
-		content, err = template.ReadTemplate(w.templatesFS, w.templatesDir, fileName)
-		if err != nil {
-			return fmt.Errorf("read template %s: %w", fileName, err)
-		}
-	}
-
-	// Check for app-specific overrides
 	appName := getAppNameFromFileName(fileName)
 	overrides := appOverrides[appName]
 	mergedVars := mergeTemplateVariables(variables, overrides, globalOverrides)
@@ -1001,7 +1059,16 @@ func (w *Writer) processTemplate(
 		log.Printf("Applied %d override(s) to %s", len(overrides), fileName)
 	}
 
-	processed := template.ProcessTemplate(content, mergedVars)
+	var processed string
+	if custom, found := template.ReadCustomOverride(fileName); found {
+		processed = template.ProcessTemplate(custom, mergedVars)
+	} else {
+		var err error
+		processed, err = w.renderTemplate(fileName, mergedVars)
+		if err != nil {
+			return fmt.Errorf("read template %s: %w", fileName, err)
+		}
+	}
 
 	if err := platform.WriteText(outputPath, processed); err != nil {
 		return fmt.Errorf("write processed template %s: %w", fileName, err)
@@ -1015,14 +1082,12 @@ func (w *Writer) processOmarchyV4VSCodeTheme(
 	appOverrides map[string]map[string]string,
 	globalOverrides map[string]string,
 ) error {
-	templatePath := path.Join(w.templatesDir, "vscode-extension/themes/aether-color-theme.json")
-	content, err := fs.ReadFile(w.templatesFS, templatePath)
+	mergedVars := mergeTemplateVariables(variables, appOverrides["vscode"], globalOverrides)
+	processed, err := w.renderTemplate("vscode-extension/themes/aether-color-theme.json", mergedVars)
 	if err != nil {
 		return fmt.Errorf("read VSCode theme template: %w", err)
 	}
 
-	mergedVars := mergeTemplateVariables(variables, appOverrides["vscode"], globalOverrides)
-	processed := template.ProcessTemplate(string(content), mergedVars)
 	if err := platform.WriteText(filepath.Join(themeDir, "vscode-theme.json"), processed); err != nil {
 		return fmt.Errorf("write processed VSCode theme: %w", err)
 	}
@@ -1061,10 +1126,10 @@ func mergeTemplateVariables(
 // processVSCodeExtension recursively reads all files from the embedded
 // vscode-extension directory, applies variable substitution, and writes
 // them to destDir.
-func processVSCodeExtension(fsys embed.FS, templatesDir string, destDir string, variables map[string]string) error {
-	root := path.Join(templatesDir, "vscode-extension")
+func (w *Writer) processVSCodeExtension(destDir string, variables map[string]string) error {
+	root := path.Join(w.templatesDir, "vscode-extension")
 
-	return fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, err error) error {
+	return fs.WalkDir(w.templatesFS, root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -1081,16 +1146,9 @@ func processVSCodeExtension(fsys embed.FS, templatesDir string, destDir string, 
 			return platform.EnsureDir(destPath)
 		}
 
-		// Read file from embedded FS
-		data, err := fs.ReadFile(fsys, p)
+		content, err := w.renderTemplate(path.Join("vscode-extension", rel), variables)
 		if err != nil {
 			return err
-		}
-
-		// Apply variable substitution (only {key} format for VSCode extension)
-		content := string(data)
-		for key, value := range variables {
-			content = strings.ReplaceAll(content, "{"+key+"}", value)
 		}
 
 		return platform.WriteText(destPath, content)

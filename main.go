@@ -9,6 +9,7 @@ import (
 
 	"aether/cli"
 	"aether/internal/platform"
+	"aether/internal/theme"
 	"aether/ipc"
 
 	"github.com/wailsapp/wails/v2"
@@ -29,12 +30,16 @@ func main() {
 	// Headless mode: --theme, --wallpaper, --list run without GUI
 	headlessFlags := map[string]bool{"--theme": true, "--wallpaper": true, "--list": true}
 	if len(os.Args) > 1 && headlessFlags[os.Args[1]] {
-		os.Exit(cli.RunHeadless(os.Args[1:], EmbeddedTemplates))
+		code := cli.RunHeadless(os.Args[1:], EmbeddedTemplates)
+		theme.WaitPostApply()
+		os.Exit(code)
 	}
 
 	// CLI mode: if first arg starts with -- and isn't a GUI flag, dispatch to CLI
 	if len(os.Args) > 1 && strings.HasPrefix(os.Args[1], "--") && !guiFlags[os.Args[1]] {
-		os.Exit(cli.Run(os.Args[1:], EmbeddedTemplates))
+		code := cli.Run(os.Args[1:], EmbeddedTemplates)
+		theme.WaitPostApply()
+		os.Exit(code)
 	}
 
 	// IPC subcommand mode: bare commands like "aether status" route to running instance
@@ -46,6 +51,10 @@ func main() {
 	}
 	if len(os.Args) > 1 && ipcCommands[os.Args[1]] {
 		os.Exit(cli.RunIPC(os.Args[1:]))
+	}
+	// `waifer mcp`: Model Context Protocol server on stdio for coding agents.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		os.Exit(cli.RunMCP())
 	}
 	if len(os.Args) > 1 && os.Args[1] == "upgrade" {
 		os.Exit(cli.Run(os.Args[1:], EmbeddedTemplates))
@@ -77,6 +86,7 @@ func main() {
 	// GUI mode: launch Wails application
 	app := NewApp()
 	defer app.CloseIPC()
+	defer app.ClosePaletteRuntime()
 	app.focusTab = focusTab
 
 	err := wails.Run(&options.App{

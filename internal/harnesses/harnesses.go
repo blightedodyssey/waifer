@@ -33,10 +33,10 @@ type ThemeResult struct {
 }
 
 var harnessRegistry = []struct {
-	name     string
-	display  string
-	detect   func() (string, bool)
-	apply    func(map[string]string) ([]string, []string)
+	name    string
+	display string
+	detect  func() (string, bool)
+	apply   func(map[string]string) ([]string, []string)
 }{
 	{name: "opencode", display: "OpenCode", detect: detectOpenCode, apply: applyOpenCode},
 	{name: "hermes", display: "Hermes", detect: detectHermes, apply: applyHermes},
@@ -66,6 +66,9 @@ func ApplyTheme(vars map[string]string, enabled map[string]bool) ThemeResult {
 			continue
 		}
 		a, w := h.apply(vars)
+		if len(a) == 0 && len(w) == 0 {
+			w = append(w, h.name+": no supported installation or configuration found")
+		}
 		applied = append(applied, a...)
 		warnings = append(warnings, w...)
 	}
@@ -251,15 +254,23 @@ func removeTrailingCommas(data []byte) []byte {
 	return out
 }
 
-// backupAndWrite writes a .aether.bak backup then performs atomic write.
+// backupAndWrite keeps the first pre-Waifer version before writing atomically.
 func backupAndWrite(path string, data []byte) error {
-	if _, err := os.Stat(path); err == nil {
-		backup := path + ".aether.bak"
-		if raw, err := os.ReadFile(path); err == nil {
-			if werr := os.WriteFile(backup, raw, 0o644); werr != nil {
-				return fmt.Errorf("backup failed: %w", werr)
-			}
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		if string(raw) == string(data) {
+			return nil
 		}
+		backup := path + ".aether.bak"
+		if _, err := os.Stat(backup); os.IsNotExist(err) {
+			if err := os.WriteFile(backup, raw, 0o600); err != nil {
+				return fmt.Errorf("backup failed: %w", err)
+			}
+		} else if err != nil {
+			return fmt.Errorf("check backup: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	return writeFileAtomic(path, data)
 }

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"aether/internal/aetherdir"
@@ -19,6 +20,7 @@ import (
 	"aether/internal/browsers"
 	"aether/internal/bundle"
 	"aether/internal/color"
+	"aether/internal/copilot"
 	"aether/internal/extraction"
 	"aether/internal/favexport"
 	"aether/internal/favorites"
@@ -59,6 +61,9 @@ type App struct {
 	ipcServer    *ipc.Server
 	pending      pendingImportState
 	focusTab     string
+
+	applyMu        sync.Mutex
+	paletteRuntime copilot.Runtime
 }
 
 // IsMacOS returns true when running on macOS.
@@ -157,6 +162,7 @@ func (a *App) startup(ctx context.Context) {
 	if err := installDefaultWallpapers(); err != nil {
 		log.Printf("install default wallpapers: %v", err)
 	}
+	a.syncEnabledSourcesInBackground()
 	if err := platform.EnsureURLHandler(ctx); err != nil {
 		log.Printf("register waifer:// handler: %v", err)
 	}
@@ -394,8 +400,22 @@ type ApplyThemeRequest struct {
 	IconTheme        icontheme.Selection          `json:"iconTheme"`
 }
 
+func recordApplyTiming(result *theme.ApplyResult, start time.Time) {
+	if result == nil {
+		return
+	}
+	result.Timings.TotalMS = float64(time.Since(start)) / float64(time.Millisecond)
+	t := result.Timings
+	log.Printf("[ApplyTheme] extract_ms=%.2f render_ms=%.2f windows_native_ms=%.2f targets_ms=%.2f total_ms=%.2f",
+		t.ExtractMS, t.RenderMS, t.WindowsNativeMS, t.TargetsMS, t.TotalMS)
+}
+
 // ApplyTheme processes all templates and applies the theme to the system.
-func (a *App) ApplyTheme(req ApplyThemeRequest) (*theme.ApplyResult, error) {
+func (a *App) ApplyTheme(req ApplyThemeRequest) (result *theme.ApplyResult, applyErr error) {
+	start := time.Now()
+	a.applyMu.Lock()
+	defer a.applyMu.Unlock()
+	defer func() { recordApplyTiming(result, start) }()
 	if len(req.Palette) < 16 {
 		err := fmt.Errorf("apply theme requires a 16-color palette (got %d)", len(req.Palette))
 		log.Printf("[ApplyTheme] %v", err)
@@ -448,20 +468,7 @@ func (a *App) ApplyTheme(req ApplyThemeRequest) (*theme.ApplyResult, error) {
 		log.Printf("[ApplyTheme] snapshot captured: %s", id)
 	}
 
-	res, err := a.writer.ApplyTheme(state, req.Settings)
-SyncAllNativeTargets(WaiferPalette{
-Background: pAt(req.Palette, 0),
-Red:        pAt(req.Palette, 1),
-Green:      pAt(req.Palette, 2),
-Yellow:     pAt(req.Palette, 3),
-Blue:       pAt(req.Palette, 4),
-Purple:     pAt(req.Palette, 5),
-Cyan:       pAt(req.Palette, 6),
-Foreground: pAt(req.Palette, 7),
-Surface:    pAt(req.Palette, 8),
-Accent:     pAt(req.Palette, 12),
-})
-return res, err
+	return a.writer.ApplyTheme(state, req.Settings)
 }
 
 // SaveAndApplyThemeRequest is the payload for saving the current state as a
@@ -482,7 +489,11 @@ type SaveAndApplyThemeRequest struct {
 }
 
 // SaveAndApplyTheme writes a reusable named theme folder before applying it.
-func (a *App) SaveAndApplyTheme(req SaveAndApplyThemeRequest) (*theme.ApplyResult, error) {
+func (a *App) SaveAndApplyTheme(req SaveAndApplyThemeRequest) (result *theme.ApplyResult, applyErr error) {
+	start := time.Now()
+	a.applyMu.Lock()
+	defer a.applyMu.Unlock()
+	defer func() { recordApplyTiming(result, start) }()
 	name := req.Name
 	if name == "" || name[0] == '-' {
 		return nil, fmt.Errorf("theme name must start with a lowercase letter or digit")
@@ -537,20 +548,7 @@ func (a *App) SaveAndApplyTheme(req SaveAndApplyThemeRequest) (*theme.ApplyResul
 		log.Printf("[ApplyTheme] snapshot captured: %s", id)
 	}
 
-	res, err := a.writer.ApplyTheme(state, req.Settings)
-SyncAllNativeTargets(WaiferPalette{
-Background: pAt(req.Palette, 0),
-Red:        pAt(req.Palette, 1),
-Green:      pAt(req.Palette, 2),
-Yellow:     pAt(req.Palette, 3),
-Blue:       pAt(req.Palette, 4),
-Purple:     pAt(req.Palette, 5),
-Cyan:       pAt(req.Palette, 6),
-Foreground: pAt(req.Palette, 7),
-Surface:    pAt(req.Palette, 8),
-Accent:     pAt(req.Palette, 12),
-})
-return res, err
+	return a.writer.ApplyTheme(state, req.Settings)
 }
 
 // ThemeFolderExists checks the output adapter's destination for a saved theme.
@@ -750,7 +748,11 @@ func (a *App) LoadBlueprint(name string) error {
 }
 
 // ApplyBlueprint loads a blueprint by name and applies it as the active theme.
-func (a *App) ApplyBlueprint(name string) (*theme.ApplyResult, error) {
+func (a *App) ApplyBlueprint(name string) (result *theme.ApplyResult, applyErr error) {
+	start := time.Now()
+	a.applyMu.Lock()
+	defer a.applyMu.Unlock()
+	defer func() { recordApplyTiming(result, start) }()
 	bp, err := a.blueprints.FindByName(name)
 	if err != nil {
 		return nil, err
@@ -1386,6 +1388,7 @@ var allExportableApps = map[string]bool{
 	"obsidian": true, "swayosd": true, "vencord": true, "vscode": true,
 	"walker": true, "warp": true, "waybar": true, "windows-terminal": true,
 	"wofi": true, "zed": true,
+	"claude-desktop": true, "chatgpt-desktop": true, "claude-web": true,
 }
 
 // windowsHiddenApps are Linux desktop integrations that have no meaningful
@@ -1657,6 +1660,9 @@ func (a *App) GetTemplateColors() map[string][]string {
 	for _, f := range files {
 		appName := theme.GetAppNameFromFileName(f)
 		if runtime.GOOS == "windows" && windowsHiddenApps[appName] {
+			continue
+		}
+		if runtime.GOOS != "windows" && windowsOnlyApps[appName] {
 			continue
 		}
 		if omarchy.IsInstalled() && !theme.SupportsOmarchyOverride(appName) {
@@ -2063,6 +2069,17 @@ func (a *App) HandleIPC(req ipc.Request) ipc.Response {
 	case "pending-import":
 		a.loadPendingImport()
 		return ipc.Response{OK: true}
+
+	case "set-target-group":
+		if req.Enabled == nil {
+			return ipc.Response{OK: false, Error: "set-target-group requires enabled"}
+		}
+		changed, err := a.SetTargetGroup(req.Name, *req.Enabled)
+		if err != nil {
+			return ipc.Response{OK: false, Error: err.Error()}
+		}
+		data, _ := json.Marshal(map[string]any{"category": req.Name, "enabled": *req.Enabled, "targets": changed})
+		return ipc.Response{OK: true, Data: data}
 
 	default:
 		return ipc.Response{OK: false, Error: fmt.Sprintf("unknown command: %s", req.Cmd)}

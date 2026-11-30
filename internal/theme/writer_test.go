@@ -1030,7 +1030,7 @@ func TestIncludesAppDetectsInstalledTargets(t *testing.T) {
 	localAppData := os.Getenv("LOCALAPPDATA")
 
 	writeWriterTestFile(t, filepath.Join(home, ".config", "yasb", "styles.css"), "/* yasb */")
-	writeWriterTestFile(t, filepath.Join(home, ".config", "glazewm", "config.yaml"), "gaps: 4\n")
+	writeWriterTestFile(t, filepath.Join(home, ".glzr", "glazewm", "config.yaml"), "gaps: 4\n")
 	writeWriterTestFile(t, filepath.Join(appData, "discord", "settings.json"), "{}")
 	writeWriterTestFile(t, filepath.Join(localAppData, "Vencord", "settings.json"), "{}")
 	writeWriterTestFile(t, filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode", "opencode.json"), "{}")

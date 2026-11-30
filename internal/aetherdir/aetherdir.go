@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"aether/internal/platform"
 )
 
 const (
@@ -134,7 +136,7 @@ func WriteColorsToml(vars map[string]string) error {
 	}
 
 	path := filepath.Join(CurrentDir(), "colors.toml")
-	if err := os.WriteFile(path, []byte(b.String()), 0644); err != nil {
+	if err := platform.WriteGeneratedText(path, b.String()); err != nil {
 		return fmt.Errorf("write colors.toml: %w", err)
 	}
 	return nil
@@ -161,7 +163,7 @@ func WriteThemeMeta(vars map[string]string, themeName string) error {
 	}
 
 	path := filepath.Join(CurrentDir(), "theme.md")
-	if err := os.WriteFile(path, []byte(b.String()), 0644); err != nil {
+	if err := platform.WriteGeneratedText(path, b.String()); err != nil {
 		return fmt.Errorf("write theme.md: %w", err)
 	}
 	return nil
@@ -191,16 +193,12 @@ func WriteWallpaper(sourcePath string) error {
 	}
 
 	destPath := filepath.Join(CurrentDir(), "wallpaper"+ext)
-	data, err := os.ReadFile(sourcePath)
-	if err != nil {
-		return fmt.Errorf("read wallpaper %s: %w", sourcePath, err)
-	}
-	if err := os.WriteFile(destPath, data, 0644); err != nil {
+	if err := platform.CopyFile(sourcePath, destPath); err != nil {
 		return fmt.Errorf("write wallpaper: %w", err)
 	}
 
 	pathFile := filepath.Join(CurrentDir(), "wallpaper.path")
-	if err := os.WriteFile(pathFile, []byte(sourcePath), 0644); err != nil {
+	if err := platform.WriteGeneratedText(pathFile, sourcePath); err != nil {
 		return fmt.Errorf("write wallpaper.path: %w", err)
 	}
 	return nil

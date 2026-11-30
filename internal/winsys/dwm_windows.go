@@ -6,6 +6,10 @@ package winsys
 
 import (
 	"fmt"
+	"strings"
+	"sync"
+
+	"aether/internal/color"
 	"syscall"
 	"unsafe"
 
@@ -13,12 +17,12 @@ import (
 )
 
 var (
-	dwmapi                        = windows.NewLazySystemDLL("dwmapi.dll")
-	procDwmSetWindowAttribute     = dwmapi.NewProc("DwmSetWindowAttribute")
-	procDwmGetWindowAttribute     = dwmapi.NewProc("DwmGetWindowAttribute")
-	user32IsWindowVisible         = user32.NewProc("IsWindowVisible")
-	user32EnumWindows             = user32.NewProc("EnumWindows")
-	user32GetClassNameW           = user32.NewProc("GetClassNameW")
+	dwmapi                    = windows.NewLazySystemDLL("dwmapi.dll")
+	procDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
+	user32IsWindowVisible     = user32.NewProc("IsWindowVisible")
+	user32EnumWindows         = user32.NewProc("EnumWindows")
+	user32GetClassNameW       = user32.NewProc("GetClassNameW")
+	user32GetWindowLongPtrW   = user32.NewProc("GetWindowLongPtrW")
 )
 
 // DWM window attribute constants (undocumented, stable since Win10 1809).
@@ -34,48 +38,146 @@ const (
 // touches windows whose class name contains one of the strings (e.g. "Chrome",
 // "CabinetWClass").  An empty filter applies to all windows.
 func ApplyDWMTitlebarAttributes(accent string, hwndFilter []string) error {
-	r, g, b, err := parseHexColor(accent)
-	if err != nil {
-		return fmt.Errorf("invalid accent for DWM: %w", err)
-	}
-	// DWM expects 0x00BBGGRR
-	dwmColor := uint32((uint32(b) << 16) | (uint32(g) << 8) | uint32(r))
+	return applyDWMTitlebarColors(accent, false, hwndFilter)
+}
 
-	enumFunc := syscall.NewCallback(func(hwnd syscall.Handle, _ uintptr) uintptr {
-		if !isWindowVisible(windows.HWND(hwnd)) {
+type captionTheme struct {
+	background, foreground uint32
+	border                 uint32
+	dark                   uint32
+	filter                 []string
+	// processes, when set, limits painting to windows owned by one of these
+	// image names (e.g. "claude.exe"); Electron and WebView2 windows share
+	// class names with every other Chromium app, so classes alone can't tell
+	// them apart.
+	processes []string
+	// global paints every captioned app window except Waifer's own and
+	// shell surfaces (see skipGlobalWindow).
+	global  bool
+	selfPID uint32
+	matched int
+}
+
+var (
+	captionMu          sync.Mutex
+	activeCaption      captionTheme
+	enumCaptionWindows = syscall.NewCallback(updateWindowCaption)
+)
+
+func applyDWMTitlebarColors(accent string, lightMode bool, hwndFilter []string) error {
+	_, err := paintWindowCaptions(accent, accent, lightMode, hwndFilter, nil)
+	return err
+}
+
+// applyDWMToProcesses paints the caption (and its text) with caption and the
+// window border with border on every visible top-level window owned by one
+// of exeNames. It returns how many windows were painted, so callers can tell
+// a closed app from a running one.
+func applyDWMToProcesses(caption, border string, lightMode bool, exeNames []string) (int, error) {
+	return paintWindowCaptions(caption, border, lightMode, nil, exeNames)
+}
+
+// ApplyGlobalWindowChrome paints caption, caption text and border of every
+// visible captioned top-level window with the palette. Waifer's own window
+// (custom chrome) and shell surfaces are skipped. It returns how many windows
+// were painted.
+func ApplyGlobalWindowChrome(vars map[string]string, lightMode bool) (int, error) {
+	return paintCaptions(vars["background"], vars["accent"], lightMode, nil, nil, true)
+}
+
+func paintWindowCaptions(caption, border string, lightMode bool, classes, exeNames []string) (int, error) {
+	return paintCaptions(caption, border, lightMode, classes, exeNames, false)
+}
+
+func paintCaptions(caption, border string, lightMode bool, classes, exeNames []string, global bool) (int, error) {
+	captionColor, err := abgrColor(caption)
+	if err != nil {
+		return 0, fmt.Errorf("invalid caption color for DWM: %w", err)
+	}
+	borderColor, err := abgrColor(border)
+	if err != nil {
+		return 0, fmt.Errorf("invalid border color for DWM: %w", err)
+	}
+	ink := "#ffffff"
+	if lightMode {
+		ink = "#000000"
+	}
+	textColor, _ := abgrColor(color.AccessibleText(ink, caption, 4.5))
+	captionMu.Lock()
+	defer captionMu.Unlock()
+	activeCaption = captionTheme{
+		background: captionColor & 0xffffff, foreground: textColor & 0xffffff,
+		border: borderColor & 0xffffff, filter: classes, processes: exeNames,
+		global: global, selfPID: windows.GetCurrentProcessId(),
+	}
+	if !lightMode {
+		activeCaption.dark = 1
+	}
+	user32EnumWindows.Call(enumCaptionWindows, 0)
+	matched := activeCaption.matched
+	activeCaption = captionTheme{}
+	return matched, nil
+}
+
+func updateWindowCaption(hwnd windows.HWND, _ uintptr) uintptr {
+	if !isWindowVisible(hwnd) {
+		return 1
+	}
+	if len(activeCaption.filter) > 0 {
+		class := windowClassName(hwnd)
+		match := false
+		for _, name := range activeCaption.filter {
+			if strings.Contains(strings.ToLower(class), strings.ToLower(name)) {
+				match = true
+				break
+			}
+		}
+		if !match {
 			return 1
 		}
-		if len(hwndFilter) > 0 {
-			class := windowClassName(windows.HWND(hwnd))
-			match := false
-			for _, f := range hwndFilter {
-				if containsIgnoreCase(class, f) {
-					match = true
-					break
-				}
-			}
-			if !match {
-				return 1
-			}
-		}
-
-		// Apply caption (titlebar) and border colors.
-		setDwmUint32(windows.HWND(hwnd), dwmwaCaptionColor, dwmColor)
-		setDwmUint32(windows.HWND(hwnd), dwmwaBorderColor, dwmColor)
-
-		// Dark mode for caption text when background is dark.
-		setDwmUint32(windows.HWND(hwnd), dwmwaUseImmersiveDarkMode, 1)
-
-		// Force a repaint of the non-client area.
-		pSendMessage := user32.NewProc("SendMessageW")
-		if pSendMessage.Find() == nil {
-			pSendMessage.Call(uintptr(hwnd), 0x0085, 0, 0) // WM_NCPAINT
-		}
+	}
+	if len(activeCaption.processes) > 0 && !windowOwnedBy(hwnd, activeCaption.processes) {
 		return 1
-	})
+	}
+	if activeCaption.global && skipGlobalWindow(hwnd, activeCaption.selfPID) {
+		return 1
+	}
+	activeCaption.matched++
 
-	user32EnumWindows.Call(enumFunc, 0)
-	return nil
+	setDwmUint32(hwnd, dwmwaCaptionColor, activeCaption.background)
+	setDwmUint32(hwnd, dwmwaBorderColor, activeCaption.border)
+	setDwmUint32(hwnd, dwmwaTextColor, activeCaption.foreground)
+	setDwmUint32(hwnd, dwmwaUseImmersiveDarkMode, activeCaption.dark)
+
+	procSendNotifyMessageW.Call(uintptr(hwnd), 0x0085, 0, 0) // WM_NCPAINT contains no pointer
+	return 1
+}
+
+// shellWindowClasses draw their own chrome or no caption at all.
+var shellWindowClasses = map[string]bool{
+	"Shell_TrayWnd": true, "Shell_SecondaryTrayWnd": true, "Progman": true,
+	"WorkerW": true, "Windows.UI.Core.CoreWindow": true,
+}
+
+// skipGlobalWindow filters the global pass down to ordinary captioned app
+// windows: not Waifer itself, not tool windows, not the shell.
+func skipGlobalWindow(hwnd windows.HWND, selfPID uint32) bool {
+	const (
+		gwlStyle       = ^uintptr(15) // -16
+		gwlExStyle     = ^uintptr(19) // -20
+		wsCaption      = 0x00C00000
+		wsExToolWindow = 0x00000080
+	)
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || pid == selfPID {
+		return true
+	}
+	style, _, _ := user32GetWindowLongPtrW.Call(uintptr(hwnd), gwlStyle)
+	exStyle, _, _ := user32GetWindowLongPtrW.Call(uintptr(hwnd), gwlExStyle)
+	if style&wsCaption != wsCaption || exStyle&wsExToolWindow != 0 {
+		return true
+	}
+	return shellWindowClasses[windowClassName(hwnd)]
 }
 
 func setDwmUint32(hwnd windows.HWND, attr uint32, value uint32) {
@@ -98,37 +200,29 @@ func windowClassName(hwnd windows.HWND) string {
 	return windows.UTF16ToString(buf[:])
 }
 
-func containsIgnoreCase(s, substr string) bool {
-	return containsString(toLower(s), toLower(substr))
-}
-
-func toLower(s string) string {
-	b := []byte(s)
-	for i := range b {
-		if b[i] >= 'A' && b[i] <= 'Z' {
-			b[i] += 'a' - 'A'
-		}
+// windowOwnedBy reports whether hwnd's process image base name matches one of
+// exeNames (case-insensitive).
+func windowOwnedBy(hwnd windows.HWND, exeNames []string) bool {
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || pid == 0 {
+		return false
 	}
-	return string(b)
-}
-
-func containsString(s, substr string) bool {
-	for i := 0; i <= len(s)-len(substr); i++ {
-		if s[i:i+len(substr)] == substr {
+	process, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(process)
+	var buf [1024]uint16
+	size := uint32(len(buf))
+	if err := windows.QueryFullProcessImageName(process, 0, &buf[0], &size); err != nil {
+		return false
+	}
+	image := windows.UTF16ToString(buf[:size])
+	base := image[strings.LastIndexAny(image, `\/`)+1:]
+	for _, name := range exeNames {
+		if strings.EqualFold(base, name) {
 			return true
 		}
 	}
 	return false
-}
-
-func equalRunes(a, b []rune) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

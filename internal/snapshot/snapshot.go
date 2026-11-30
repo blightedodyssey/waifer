@@ -238,9 +238,12 @@ func allTargets() []target {
 
 	targets := []target{
 		{filepath.Join(profile, ".config", "yasb", "config.yaml"), "userprofile/.config/yasb/config.yaml"},
+		{filepath.Join(profile, ".config", "yasb", "styles.css"), "userprofile/.config/yasb/styles.css"},
 		{filepath.Join(appdata, "yasb", "config.yaml"), "appdata/yasb/config.yaml"},
+		{filepath.Join(appdata, "yasb", "styles.css"), "appdata/yasb/styles.css"},
 		{filepath.Join(appdata, "glazewm", "config.yaml"), "appdata/glazewm/config.yaml"},
 		{filepath.Join(profile, ".config", "glazewm", "config.yaml"), "userprofile/.config/glazewm/config.yaml"},
+		{filepath.Join(profile, ".glzr", "glazewm", "config.yaml"), "userprofile/.glzr/glazewm/config.yaml"},
 	}
 
 	// Windhawk settings are registry-backed; only user-exported .reg files can

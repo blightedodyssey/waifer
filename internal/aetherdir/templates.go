@@ -134,7 +134,7 @@ func parseSingleTemplate(srcPath string, vars map[string]string) (*UserTemplate,
 	targetPath := ExpandEnvVars(targetRaw)
 	return &UserTemplate{
 		SourcePath: srcPath,
-		TargetPath: targetPath,
+		TargetPath: starterTemplateTarget(srcPath, targetPath),
 		Variables:  vars,
 	}, nil
 }
@@ -160,17 +160,18 @@ func (t *UserTemplate) Render() error {
 	// Refuse to replace a file another application owns wholesale. Windows
 	// Terminal validates profiles.list on load, so a template render over its
 	// settings.json is what produced "All profiles were hidden in your settings".
-	if protectedTemplateTarget(t.TargetPath) {
-		return fmt.Errorf("refusing to write %s: waifer merges this file key-by-key instead of replacing it", t.TargetPath)
+	target := starterTemplateTarget(t.SourcePath, t.TargetPath)
+	if protectedTemplateTarget(target) {
+		return fmt.Errorf("refusing to write %s: waifer merges this file key-by-key instead of replacing it", target)
 	}
 
 	// Ensure parent directory exists
-	if err := os.MkdirAll(filepath.Dir(t.TargetPath), 0755); err != nil {
-		return fmt.Errorf("create target dir for %s: %w", t.TargetPath, err)
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return fmt.Errorf("create target dir for %s: %w", target, err)
 	}
 
-	if err := os.WriteFile(t.TargetPath, []byte(result), 0644); err != nil {
-		return fmt.Errorf("write rendered template %s: %w", t.TargetPath, err)
+	if err := os.WriteFile(target, []byte(result), 0644); err != nil {
+		return fmt.Errorf("write rendered template %s: %w", target, err)
 	}
 	return nil
 }
@@ -178,6 +179,10 @@ func (t *UserTemplate) Render() error {
 // protectedTemplateTarget reports whether path is a file whose entire contents
 // belong to another application and must never be replaced by a template.
 func protectedTemplateTarget(path string) bool {
+	return terminalTemplateTarget(path) || editorOrAiderSettingsTarget(path)
+}
+
+func terminalTemplateTarget(path string) bool {
 	clean := strings.ToLower(filepath.Clean(path))
 	if filepath.Base(clean) != "settings.json" {
 		return false
@@ -206,7 +211,7 @@ func repairTerminalTemplate(tplDir string) error {
 		return nil
 	}
 	target := ExpandEnvVars(strings.TrimSpace(firstLine[idx+len(targetDirectivePrefix):]))
-	if !protectedTemplateTarget(target) {
+	if !terminalTemplateTarget(target) {
 		return nil // already migrated, or deliberately pointed elsewhere
 	}
 	return os.WriteFile(path, []byte(starterTerminalSchemeTemplate), 0o644)
@@ -252,7 +257,7 @@ func SeedStarterTemplates() error {
 	}{
 		{
 			name: "alacritty-aether.toml.tpl",
-			content: `# target: %APPDATA%\alacritty\aether-colors.toml
+			content: `# target: ` + starterExampleDir + `\alacritty-aether.toml
 # Waifer drop-in template for Alacritty terminal colors.
 # Drop more .tpl files into %LOCALAPPDATA%\Waifer\templates\ to target any app.
 
@@ -291,7 +296,7 @@ white   = "{{color15}}"
 		},
 		{
 			name: "vscode-settings-aether.json.tpl",
-			content: `// target: %APPDATA%\Code\User\settings.json
+			content: `// target: ` + starterExampleDir + `\vscode-settings-aether.jsonc
 // Waifer drop-in template for VS Code workbench colors.
 // This writes a standalone file; merge into your existing settings.json manually
 // or use Waifer's built-in VS Code export (Settings > Apps > VS Code).
@@ -314,9 +319,8 @@ white   = "{{color15}}"
 		},
 		{
 			name: "yasb-aether-colors.css.tpl",
-			content: `// target: %USERPROFILE%\.config\yasb\aether-colors.css
-// Waifer drop-in template for YASB status bar colors.
-// The app target writes aether-colors.css directly; this template overrides it.
+			content: `/* target: ` + starterExampleDir + `\yasb-aether-colors.css
+   Waifer example for YASB status bar colors. */
 
 :root {
   --bg: {{background}};
@@ -360,7 +364,7 @@ window_effects:
 		},
 		{
 			name: "opencode-aether-theme.json.tpl",
-			content: `// target: %USERPROFILE%\.config\opencode\themes\aether.json
+			content: `// target: ` + starterExampleDir + `\opencode-aether-theme.jsonc
 // Waifer drop-in template for OpenCode theme.
 
 {
@@ -389,7 +393,7 @@ window_effects:
 		},
 		{
 			name: "hermes-aether-dashboard.yaml.tpl",
-			content: `# target: %USERPROFILE%\.hermes\dashboard-themes\aether.yaml
+			content: `# target: ` + starterExampleDir + `\hermes-aether-dashboard.yaml
 # Waifer drop-in template for Hermes dashboard theme.
 
 name: aether
@@ -403,7 +407,7 @@ palette:
 		},
 		{
 			name: "pi-aether-theme.json.tpl",
-			content: `// target: %USERPROFILE%\.pi\agent\themes\aether.json
+			content: `// target: ` + starterExampleDir + `\pi-aether-theme.jsonc
 // Waifer drop-in template for Pi coding agent theme.
 
 {
@@ -423,7 +427,7 @@ palette:
 		},
 		{
 			name: "jan-aether-theme.css.tpl",
-			content: `/* target: %USERPROFILE%\jan\themes\aether-theme.css
+			content: `/* target: ` + starterExampleDir + `\jan-aether-theme.css
    Waifer drop-in template for Jan Desktop theme. */
 
 :root {
@@ -438,9 +442,9 @@ palette:
 		},
 		{
 			name: "aider-aether-colors.yml.tpl",
-			content: `# target: %USERPROFILE%\.aider.conf.yml
+			content: `# target: ` + starterExampleDir + `\aider-aether-colors.yml
 # Waifer drop-in template for Aider CLI colors.
-# Only color keys are updated — API keys and model settings are preserved.
+# Merge the color roles below into your existing Aider settings.
 
 user-input-color: "{{accent}}"
 tool-output-color: "{{foreground}}"

@@ -4,6 +4,7 @@
     import PresetsSection from './PresetsSection.svelte';
     import GradientGenerator from './GradientGenerator.svelte';
     import PaletteFromColor from './PaletteFromColor.svelte';
+    import PaletteCopilot from './PaletteCopilot.svelte';
     import AccessibilityPanel from './AccessibilityPanel.svelte';
     import NeovimThemes from './NeovimThemes.svelte';
     import TemplateToggles from './TemplateToggles.svelte';
@@ -45,6 +46,7 @@
     </div>
 
     <SectionLabel label="Generate" />
+    <PaletteCopilot />
     <ExtractionModeSelect />
     <PresetsSection />
     <PaletteFromColor />

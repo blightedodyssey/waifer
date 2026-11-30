@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"aether/internal/extraction"
 	"aether/internal/icontheme"
@@ -124,7 +125,9 @@ func runGenerate(args []string, templatesFS embed.FS) int {
 	fmt.Println(msg)
 
 	// Extract colors
+	extractStart := time.Now()
 	palette, err := extraction.ExtractColors(wallpaperPath, lightMode, mode)
+	extractElapsed := time.Since(extractStart)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: Failed to extract colors: %v\n", err)
 		return 1
@@ -144,11 +147,10 @@ func runGenerate(args []string, templatesFS embed.FS) int {
 		IconTheme:     iconTheme,
 	}
 
-	settings := theme.Settings{
-		IncludeZed:    !noZed,
-		IncludeVscode: !noVscode,
-		IncludeNeovim: !noNeovim,
-	}
+	settings := theme.DefaultApplySettings()
+	settings.IncludeZed = !noZed
+	settings.IncludeVscode = !noVscode
+	settings.IncludeNeovim = !noNeovim
 
 	if noApply {
 		fmt.Println("Generating theme files...")
@@ -165,7 +167,11 @@ func runGenerate(args []string, templatesFS embed.FS) int {
 			return 1
 		}
 		if result.Success {
-			fmt.Println("Theme applied successfully")
+			timing := &result.Timings
+			timing.ExtractMS = float64(extractElapsed) / float64(time.Millisecond)
+			timing.TotalMS = float64(time.Since(extractStart)) / float64(time.Millisecond)
+			fmt.Printf("Theme applied in %.2fms (extract_ms=%.2f render_ms=%.2f windows_native_ms=%.2f targets_ms=%.2f)\n",
+				timing.TotalMS, timing.ExtractMS, timing.RenderMS, timing.WindowsNativeMS, timing.TargetsMS)
 		}
 	}
 

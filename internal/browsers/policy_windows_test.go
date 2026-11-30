@@ -37,6 +37,17 @@ func TestFrameColorFormatting(t *testing.T) {
 	}
 }
 
+func TestFrameColorSeedsFromAccent(t *testing.T) {
+	got, ok := frameColor(map[string]string{"accent": "#e13154", "background": "#000007"})
+	if !ok || got != "#E13154" {
+		t.Fatalf("frameColor = %q, %v; want the accent #E13154", got, ok)
+	}
+	got, ok = frameColor(map[string]string{"accent": "nope", "background": "#101820"})
+	if !ok || got != "#101820" {
+		t.Fatalf("frameColor = %q, %v; want the background fallback #101820", got, ok)
+	}
+}
+
 func TestFramePolicyKeySelection(t *testing.T) {
 	keys := framePolicyKeys(func(name string) bool {
 		return name == "chrome" || name == "brave"

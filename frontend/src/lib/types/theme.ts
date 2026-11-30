@@ -94,6 +94,10 @@ export interface Settings {
     // App templates explicitly included as overrides. Omarchy generates its
     // standard app configs from colors.toml when an app is not included here.
     includedApps?: Record<string, boolean>;
+    // First-run setup scan and the daily gratitude card.
+    onboardingCompleted?: boolean;
+    dailyGratitudeEnabled?: boolean;
+    lastDailyGratitudeDate?: string;
 }
 
 export const DEFAULT_ADJUSTMENTS: Adjustments = {

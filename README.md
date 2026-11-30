@@ -11,7 +11,7 @@ Waifer is a fork of [Aether](https://github.com/omacom/aether), the Linux/Omarch
 ## What's new in Waifer 1.0
 
 - **Vanilla Windows native theming, always on** — accent color, title bars, app/system light and dark mode, and the desktop wallpaper, with no helper app required.
-- **Presence-first auto-detection** — YASB, GlazeWM, Windhawk stylers, browsers, Discord/Vencord, and AI harnesses are themed only when they are actually installed.
+- **Presence-first auto-detection** — Waifer can detect YASB, GlazeWM, browsers, Discord/Vencord, and AI harnesses.
 - **Base16/Base24 and Pywal/Wallust imports** — start from an existing palette instead of extracting a new one.
 - **Live exports** — `theme.css`, `theme.json`, `colors.ini`, and `colors.ps1` are rewritten on every apply for scripts and external tools.
 - **5-slot snapshots with rollback** — the last five applies are captured, so a theme change can be undone.
@@ -49,7 +49,7 @@ Waifer is a fork of [Aether](https://github.com/omacom/aether), the Linux/Omarch
 - **Windows Terminal**: generated color scheme selected for every profile
 - **Editors**: VS Code, Zed, Neovim, and Obsidian
 - **Browsers**: Chrome/Chromium (policy-backed accent) and Firefox (`userChrome.css`)
-- **Shell replacements**: YASB bars, GlazeWM window manager, and the Windhawk Start Menu, Notification Center, Taskbar, and File Explorer stylers
+- **Windows shell**: The Windows System Theme target controls the native Windows accent and light/dark mode shared by Start, Notifications, Taskbar, and File Explorer. YASB and GlazeWM have their own targets.
 - **Chat**: Discord and Vencord
 - **AI harnesses**: OpenCode, Hermes, Pi, Claude Code, Jan, and Aider
 - Template system with hex, RGB, RGBA, and stripped format modifiers, per-app overrides, and post-apply hooks
@@ -75,13 +75,21 @@ cd aether-win-clone
 .\scripts\build-windows.sh
 ```
 
-The build produces `build/bin/waifer.exe`. It needs the WebView2 runtime, which ships with Windows 11 and current Windows 10.
+The Windows build produces `build/bin/waifer.exe` and the companion `build/bin/runtime/waifer-webui.exe`. Both use the WebView2 runtime, which ships with Windows 11 and current Windows 10.
 
 ```powershell
 .\build\bin\waifer.exe
 ```
 
 See [README-WINDOWS.md](README-WINDOWS.md) for the Windows port details, the files Waifer writes, and known limitations.
+
+### Windows release ZIPs
+
+Run `make release-windows-slim` to bundle Waifer and the WebUI launcher under `build/bin/`. Palette Copilot generates instantly in the slim build and offers an in-app download for local model refinement.
+
+For a full offline ZIP, put the Windows x64 llama.cpp CPU distribution and its DLLs in the ignored `runtime/` directory. Name the Qwen2.5 0.5B Q4_K_M model file `waifer-palette.gguf`, keep the upstream license files with the assets, and run `make release-windows`. The same targets are available through `scripts/release-windows.ps1`, with `-Slim` for the smaller ZIP.
+
+Repackager creates a standalone Windows launcher for each URL using the installed WebView2 runtime. Enable **WebUI Apps** under Targets and apply a theme to update packaged window backgrounds and publish the `--waifer-*` CSS variables. Sites can use these variables for their own surfaces and controls.
 
 ### Basic Usage
 

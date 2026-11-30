@@ -12,6 +12,7 @@ import (
 var (
 	user32                    = windows.NewLazySystemDLL("user32.dll")
 	procSendMessageTimeoutW   = user32.NewProc("SendMessageTimeoutW")
+	procSendNotifyMessageW    = user32.NewProc("SendNotifyMessageW")
 	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
 	procSetSysColors          = user32.NewProc("SetSysColors")
 )
@@ -53,31 +54,17 @@ func SetLightMode(light bool) error {
 	return nil
 }
 
-// applySystemColors applies accent, light/dark mode and Chrome's accent policy
-// in one atomic registry transaction, then broadcasts the change immediately.
-// The transaction runs off the caller's goroutine so wallpaper and editor work
-// can proceed in parallel.
+// applySystemColors commits shell colors before the post-apply notifications.
 func applySystemColors(vars map[string]string, lightMode bool) []error {
 	values, err := systemThemeValues(vars, lightMode)
 	if err != nil {
 		return []error{fmt.Errorf("system colors: %w", err)}
 	}
 
-	done := make(chan error, 1)
-	go func() {
-		done <- writeThemeRegistry(values)
-	}()
-	if err := <-done; err != nil {
+	if err := writeThemeRegistry(values); err != nil {
 		return []error{fmt.Errorf("system colors: %w", err)}
 	}
 
-	// Commit has succeeded; tell Explorer, Start, the notification center and
-	// every other top-level window to repaint with the new colors.
-	notifyColorChange()
-
-	// Layer 3: also invoke Win32 SetSysColors so classic Win32 controls update
-	// live without a reboot.
-	invokeSetSysColors(vars)
 	return nil
 }
 
@@ -93,7 +80,12 @@ func invokeSetSysColors(vars map[string]string) {
 	if err != nil {
 		return
 	}
-	color := uint32((uint32(b) << 16) | (uint32(g) << 8) | uint32(r))
+	accentColor := uint32(b)<<16 | uint32(g)<<8 | uint32(r)
+	selection, text := nativeSelectionColors(vars, accent, vars["foreground"])
+	sr, sg, sb, _ := parseHexColor(selection)
+	selectionColor := uint32(sb)<<16 | uint32(sg)<<8 | uint32(sr)
+	tr, tg, tb, _ := parseHexColor(text)
+	textColor := uint32(tb)<<16 | uint32(tg)<<8 | uint32(tr)
 
 	// Constants from WinUser.h
 	const (
@@ -103,7 +95,7 @@ func invokeSetSysColors(vars map[string]string) {
 	)
 
 	colors := []int32{colorHighlight, colorHighlightText, colorHotTracking}
-	values := []uint32{color, color, color}
+	values := []uint32{selectionColor, textColor, accentColor}
 
 	procSetSysColors.Call(
 		uintptr(len(colors)),
@@ -119,7 +111,7 @@ func notifyThemeChange() {
 		hwndBroadcast   = 0xFFFF
 		wmSettingChange = 0x001A
 		smtoAbortIfHung = 0x0002
-		timeoutMS       = 5000
+		timeoutMS       = 25
 	)
 	area, err := windows.UTF16PtrFromString("Theme")
 	if err != nil {
@@ -142,13 +134,10 @@ func notifyThemeChange() {
 // keeps hung applications from blocking the apply operation.
 func notifyColorChange() {
 	const (
-		hwndBroadcast              = 0xFFFF
-		wmSettingChange            = 0x001A
-		wmThemeChanged             = 0x031A
-		wmSysColorChange           = 0x0015
-		wmDwmColorizationColorChanged = 0x0320
-		smtoAbortIfHung            = 0x0002
-		timeoutMS                  = 5000
+		hwndBroadcast   = 0xFFFF
+		wmSettingChange = 0x001A
+		smtoAbortIfHung = 0x0002
+		timeoutMS       = 25
 	)
 
 	broadcast := func(message uintptr, area string) {
@@ -176,9 +165,4 @@ func notifyColorChange() {
 	for _, area := range []string{"ImmersiveColorSet", "ImmersiveColorPrevalence", "WindowMetrics", "WindowsThemeElement"} {
 		broadcast(wmSettingChange, area)
 	}
-	broadcast(wmThemeChanged, "")
-	broadcast(wmSysColorChange, "")
-
-	// DWM colorization change — tells File Explorer titlebars and borders to repaint.
-	broadcast(wmDwmColorizationColorChanged, "")
 }

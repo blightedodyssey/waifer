@@ -4,6 +4,7 @@ import {color} from '../models';
 import {theme} from '../models';
 import {main} from '../models';
 import {bundle} from '../models';
+import {copilot} from '../models';
 import {browsers} from '../models';
 import {harnesses} from '../models';
 import {favorites} from '../models';
@@ -11,7 +12,10 @@ import {githubsource} from '../models';
 import {icontheme} from '../models';
 import {omarchy} from '../models';
 import {ipc} from '../models';
+import {repackager} from '../models';
+import {sources} from '../models';
 import {wallpaper} from '../models';
+import {winsys} from '../models';
 import {time} from '../models';
 import {scheduler} from '../models';
 import {wallhaven} from '../models';
@@ -51,6 +55,8 @@ export function ClearTheme():Promise<void>;
 
 export function CloseIPC():Promise<void>;
 
+export function ClosePaletteRuntime():Promise<void>;
+
 export function ComputeVariables(arg1:Array<string>,arg2:Record<string, string>,arg3:boolean):Promise<Record<string, string>>;
 
 export function ConfirmExternalImport(arg1:string):Promise<void>;
@@ -58,6 +64,10 @@ export function ConfirmExternalImport(arg1:string):Promise<void>;
 export function ContrastRatio(arg1:string,arg2:string):Promise<number>;
 
 export function DeleteBlueprint(arg1:string):Promise<void>;
+
+export function DeletePackagedApp(arg1:string):Promise<void>;
+
+export function DownloadPaletteModel():Promise<copilot.RuntimeStatus>;
 
 export function DownloadWallhaven(arg1:string,arg2:string):Promise<string>;
 
@@ -73,9 +83,13 @@ export function ExtractColorsFromImages(arg1:Array<string>,arg2:boolean,arg3:str
 
 export function GenerateGradient(arg1:string,arg2:string):Promise<any>;
 
+export function GenerateMoodPalette(arg1:string,arg2:boolean):Promise<copilot.Palette>;
+
 export function GeneratePaletteFromColor(arg1:string):Promise<any>;
 
 export function GetAetherDirStatus():Promise<main.AetherDirStatus>;
+
+export function GetBYOKStatus():Promise<copilot.BYOKStatus>;
 
 export function GetCurrentThemePath():Promise<string>;
 
@@ -96,6 +110,8 @@ export function GetIconThemePreview(arg1:string):Promise<icontheme.ThemePreview>
 export function GetInitialState():Promise<theme.StateSnapshot>;
 
 export function GetOmarchyCapabilities():Promise<omarchy.Capabilities>;
+
+export function GetPaletteRuntimeStatus():Promise<copilot.RuntimeStatus>;
 
 export function GetPendingExternalImport():Promise<main.ExternalImportPreview>;
 
@@ -135,11 +151,17 @@ export function IsPreviewCached(arg1:string):Promise<boolean>;
 
 export function IsWindows():Promise<boolean>;
 
+export function LaunchPackagedApp(arg1:string):Promise<void>;
+
 export function ListBlueprints():Promise<Array<Record<string, any>>>;
 
 export function ListGitHubImages(arg1:string):Promise<githubsource.ListContentsResult>;
 
 export function ListInstalledIconThemes():Promise<Array<icontheme.ThemeSummary>>;
+
+export function ListPackagedApps():Promise<Array<repackager.App>>;
+
+export function ListSourceFeeds():Promise<Array<sources.Status>>;
 
 export function ListUserTemplates():Promise<Array<string>>;
 
@@ -153,15 +175,31 @@ export function OpenFileDialog():Promise<string>;
 
 export function OpenFolderInExplorer(arg1:string):Promise<void>;
 
+export function OpenPackagedAppFolder(arg1:string):Promise<void>;
+
+export function OpenPackagedAppsFolder():Promise<void>;
+
+export function PackageWebUI(arg1:main.WebUIPackageRequest):Promise<repackager.App>;
+
+export function PickWebUIIcon():Promise<string>;
+
 export function PreviewExtractColors(arg1:string,arg2:boolean,arg3:string):Promise<any>;
 
 export function ReadImageAsDataURL(arg1:string):Promise<string>;
 
+export function RebuildPackagedApp(arg1:string):Promise<repackager.App>;
+
+export function RefineMoodPalette(arg1:string,arg2:boolean):Promise<copilot.Palette>;
+
 export function RefreshInstalledIconThemes():Promise<Array<icontheme.ThemeSummary>>;
+
+export function RemoveDesktopAIAppsSetup():Promise<Array<string>>;
 
 export function ResetState():Promise<void>;
 
 export function SaveAndApplyTheme(arg1:main.SaveAndApplyThemeRequest):Promise<theme.ApplyResult>;
+
+export function SaveBYOK(arg1:copilot.BYOKUpdate):Promise<copilot.BYOKStatus>;
 
 export function SaveBlueprint(arg1:main.SaveBlueprintRequest):Promise<void>;
 
@@ -175,6 +213,8 @@ export function SaveWallpaperTags(arg1:Record<string, any>):Promise<void>;
 
 export function ScanLocalWallpapers():Promise<Array<wallpaper.WallpaperInfo>>;
 
+export function ScanSystemTargets():Promise<Array<winsys.TargetInfo>>;
+
 export function SchedulerDesiredMode(arg1:time.Time):Promise<string>;
 
 export function SchedulerLoad():Promise<scheduler.Settings>;
@@ -187,7 +227,13 @@ export function SearchWallhaven(arg1:wallhaven.SearchParams):Promise<wallhaven.S
 
 export function SetExtractionMode(arg1:string):Promise<void>;
 
+export function SetSourceFeedEnabled(arg1:string,arg2:boolean):Promise<sources.Status>;
+
+export function SetTargetGroup(arg1:string,arg2:boolean):Promise<Array<string>>;
+
 export function SetWallhavenAPIKey(arg1:string):Promise<void>;
+
+export function SetupDesktopAIApps():Promise<Array<string>>;
 
 export function SnapshotCapture(arg1:string):Promise<string>;
 
@@ -198,6 +244,8 @@ export function SnapshotRollback(arg1:string):Promise<void>;
 export function StartBatchProcessing(arg1:Array<string>,arg2:boolean):Promise<void>;
 
 export function StartUpgrade():Promise<void>;
+
+export function SyncSourceFeed(arg1:string):Promise<sources.Status>;
 
 export function SyncState(arg1:main.SyncStateRequest):Promise<void>;
 

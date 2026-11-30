@@ -7,6 +7,7 @@ export type Tab =
     | 'local'
     | 'favorites'
     | 'blueprints'
+    | 'repackager'
     | 'system'
     | 'settings'
     | 'about';
@@ -25,6 +26,7 @@ let toastAction = $state<ToastAction | null>(null);
 let liveApply = $state<boolean>(readBoolPref(STORAGE_KEYS.liveApply, false));
 let liveApplySession = $state(0);
 let livePending = $state<boolean>(false);
+let lastApplyMilliseconds = $state<number | null>(null);
 let targetsVisible = $state<boolean>(
     readBoolPref(STORAGE_KEYS.targetsVisible, true)
 );
@@ -57,6 +59,15 @@ let commandPaletteOpen = $state<boolean>(false);
 let keymapOpen = $state<boolean>(false);
 let imageEditorOpen = $state<boolean>(false);
 let applySaveDialogOpen = $state<boolean>(false);
+let onboardingOpen = $state<boolean>(false);
+
+export function getOnboardingOpen(): boolean {
+    return onboardingOpen;
+}
+
+export function setOnboardingOpen(open: boolean): void {
+    onboardingOpen = open;
+}
 
 // --- Getters ---
 export function getActiveTab(): Tab {
@@ -195,6 +206,14 @@ export function getLivePending(): boolean {
 }
 export function setLivePending(v: boolean): void {
     livePending = v;
+}
+
+export function getLastApplyMilliseconds(): number | null {
+    return lastApplyMilliseconds;
+}
+
+export function setLastApplyMilliseconds(value: number | null): void {
+    lastApplyMilliseconds = value;
 }
 
 export function getTargetsVisible(): boolean {

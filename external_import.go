@@ -7,11 +7,18 @@ import (
 	"sync"
 
 	"aether/internal/blueprint"
+	"aether/internal/copilot"
 	"aether/internal/pending"
 	"aether/internal/theme"
 
 	wailsrt "github.com/wailsapp/wails/v2/pkg/runtime"
 )
+
+// importModelPalette validates a generated color-only payload in memory. It
+// does not consume a pending external import or apply a theme.
+func importModelPalette(completion, prompt string, lightMode bool) (copilot.Palette, error) {
+	return copilot.ParseModelPalette(completion, prompt, lightMode)
+}
 
 // pendingImportState holds the most recent pending import surfaced to the
 // frontend. The dialog reads it via GetPendingExternalImport, then either

@@ -11,6 +11,8 @@ import (
 
 func TestApplyYasbThemeReplacesColorsDirectly(t *testing.T) {
 	tmpDir := t.TempDir()
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("LOCALAPPDATA", t.TempDir())
 	t.Setenv("HOME", tmpDir)
 	t.Setenv("USERPROFILE", tmpDir)
 
@@ -62,7 +64,7 @@ func TestApplyYasbThemeReplacesColorsDirectly(t *testing.T) {
 		"base0E": "#444444",
 	}
 
-	if err := ApplyYasbTheme(vars); err != nil {
+	if err := writeYasbTheme(vars); err != nil {
 		t.Fatalf("ApplyYasbTheme: %v", err)
 	}
 
@@ -125,6 +127,26 @@ func TestApplyYasbThemeReplacesColorsDirectly(t *testing.T) {
 	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
 		t.Error("expected .aether.bak backup to be created")
 	}
+
+	// Repeat with different colors after an unrelated user edit.
+	content = strings.ReplaceAll(content, "font-size: 13px", "font-size: 15px")
+	if err := os.WriteFile(stylesPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeYasbTheme(map[string]string{
+		"base00": "#555555", "base05": "#666666", "base0D": "#777777", "base0E": "#888888",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(stylesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"background-color: #555555", "color: #666666", "color: #777777", "border-bottom: 2px solid #888888", "rgba(102, 102, 102, 0.05)", "font-size: 15px"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("second apply is missing %q", want)
+		}
+	}
 }
 
 func TestApplyYasbThemeCreatesDefaultsIfMissing(t *testing.T) {
@@ -142,7 +164,7 @@ func TestApplyYasbThemeCreatesDefaultsIfMissing(t *testing.T) {
 		"base0E": "#888888",
 	}
 
-	if err := ApplyYasbTheme(vars); err != nil {
+	if err := writeYasbTheme(vars); err != nil {
 		t.Fatalf("ApplyYasbTheme: %v", err)
 	}
 
@@ -163,5 +185,45 @@ func TestApplyYasbThemeCreatesDefaultsIfMissing(t *testing.T) {
 	// Colours applied.
 	if !strings.Contains(content, "background-color: #555555") {
 		t.Error("expected bg colour applied")
+	}
+}
+
+func TestYasbReplacesTheLegacyPywalImportOnEveryApply(t *testing.T) {
+	const original = `@import "../../.cache/wal/colors.css";
+@import "widgets.css";
+.yasb-bar { color: var(--color7); background: var(--background); }`
+	first := renderYasbStyles(original, map[string]string{
+		"color7": "#aaaaaa", "background": "#111111",
+	})
+	second := renderYasbStyles(first, map[string]string{
+		"color7": "#cccccc", "background": "#222222",
+	})
+	for _, want := range []string{`@import "widgets.css";`, "--color7: #cccccc;", "--background: #222222;", "color: var(--color7)"} {
+		if !strings.Contains(second, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(second, ".cache/wal") || strings.Contains(second, "--color7: #aaaaaa") ||
+		strings.Count(second, "--color7:") != 1 {
+		t.Errorf("stale or duplicated palette: %s", second)
+	}
+}
+
+func TestYasbManagedBlockExportsAccentAndSemanticTokens(t *testing.T) {
+	const original = `.yasb-bar { border: 3px solid var(--accent); }
+/* Waifer palette */
+:root { --accent: #000000; }
+/* End Waifer palette */
+`
+	got := renderYasbStyles(original, map[string]string{
+		"accent": "#ff8800", "color4": "#0000ff", "red": "#ee1111", "color2": "#22cc22",
+	})
+	for _, want := range []string{"--accent: #ff8800;", "--error: #ee1111;", "--success: #22cc22;", "--info: #0000ff;"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "--accent:") != 1 {
+		t.Errorf("accent token duplicated:\n%s", got)
 	}
 }

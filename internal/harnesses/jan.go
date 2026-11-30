@@ -144,5 +144,8 @@ func applyJan(vars map[string]string) ([]string, []string) {
 		applied = append(applied, "jan-theme-css")
 	}
 
+	if len(applied) > 0 {
+		warnings = append(warnings, "Jan: exported theme files. This integration does not switch the active Jan appearance")
+	}
 	return applied, warnings
 }

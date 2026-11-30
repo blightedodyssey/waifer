@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // ReadJSON reads and unmarshals a JSON file into T.
@@ -33,7 +32,7 @@ func WriteJSON[T any](path string, v T) error {
 		return err
 	}
 	data = append(data, '\n')
-	return writeFileAtomic(path, bytes.NewReader(data), 0644)
+	return writeFileAtomic(path, bytes.NewReader(data), 0644, data)
 }
 
 // ReadText reads a file and returns its contents as a string.
@@ -49,12 +48,23 @@ func ReadText(path string) (string, error) {
 // needed. New files use 0644 (before umask); existing permissions and destination
 // symlinks are preserved.
 func WriteText(path string, content string) error {
-	return writeFileAtomic(path, strings.NewReader(content), 0644)
+	data := []byte(content)
+	return writeFileAtomic(path, bytes.NewReader(data), 0644, data)
+}
+
+// WriteGeneratedText atomically publishes a reproducible export without
+// forcing it to stable storage. Unchanged exports keep their metadata.
+func WriteGeneratedText(path string, content string) error {
+	data := []byte(content)
+	return writeAtomic(path, bytes.NewReader(data), 0644, data, false)
 }
 
 // CopyFile atomically copies src to dst. New files use the source permissions
 // (before umask); existing destination permissions and symlinks are preserved.
 func CopyFile(src, dst string) (err error) {
+	if FilesEqual(src, dst) {
+		return nil
+	}
 	srcFile, err := os.Open(src)
 	if err != nil {
 		return err
@@ -73,7 +83,51 @@ func CopyFile(src, dst string) (err error) {
 	return writeFileAtomic(dst, srcFile, info.Mode().Perm())
 }
 
-func writeFileAtomic(path string, content io.Reader, perm os.FileMode) (err error) {
+// FilesEqual compares regular files without buffering both files in memory.
+func FilesEqual(first, second string) bool {
+	firstInfo, err := os.Stat(first)
+	if err != nil || !firstInfo.Mode().IsRegular() {
+		return false
+	}
+	secondInfo, err := os.Stat(second)
+	if err != nil || !secondInfo.Mode().IsRegular() || firstInfo.Size() != secondInfo.Size() {
+		return false
+	}
+	if os.SameFile(firstInfo, secondInfo) {
+		return true
+	}
+	a, err := os.Open(first)
+	if err != nil {
+		return false
+	}
+	defer a.Close()
+	b, err := os.Open(second)
+	if err != nil {
+		return false
+	}
+	defer b.Close()
+	var left, right [32 * 1024]byte
+	for {
+		nLeft, leftErr := io.ReadFull(a, left[:])
+		nRight, rightErr := io.ReadFull(b, right[:])
+		if nLeft != nRight || !bytes.Equal(left[:nLeft], right[:nRight]) {
+			return false
+		}
+		if leftErr != nil || rightErr != nil {
+			return leftErr == rightErr && (leftErr == io.EOF || leftErr == io.ErrUnexpectedEOF)
+		}
+	}
+}
+
+func writeFileAtomic(path string, content io.Reader, perm os.FileMode, unchangedBytes ...[]byte) error {
+	var comparison []byte
+	if len(unchangedBytes) > 0 {
+		comparison = unchangedBytes[0]
+	}
+	return writeAtomic(path, content, perm, comparison, true)
+}
+
+func writeAtomic(path string, content io.Reader, perm os.FileMode, comparison []byte, flush bool) (err error) {
 	if err := EnsureDir(filepath.Dir(path)); err != nil {
 		return err
 	}
@@ -96,6 +150,11 @@ func writeFileAtomic(path string, content io.Reader, perm os.FileMode) (err erro
 		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("cannot replace non-regular file %q", path)
+		}
+		if comparison != nil && info.Size() == int64(len(comparison)) {
+			if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, comparison) {
+				return nil
+			}
 		}
 		perm = info.Mode().Perm()
 	}
@@ -139,8 +198,10 @@ func writeFileAtomic(path string, content io.Reader, perm os.FileMode) (err erro
 			return err
 		}
 	}
-	if err := temp.Sync(); err != nil {
-		return err
+	if flush {
+		if err := temp.Sync(); err != nil {
+			return err
+		}
 	}
 	err = temp.Close()
 	closed = true

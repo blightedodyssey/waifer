@@ -154,6 +154,13 @@ func HexToRGBSpaceString(hex string) string {
 	return fmt.Sprintf("%d %d %d", clampByte(rgb.R), clampByte(rgb.G), clampByte(rgb.B))
 }
 
+// HexToHSLSpaceString converts a hex color to an "h s% l%" triplet, the
+// bare HSL form web UIs consume as hsl(var(--token)).
+func HexToHSLSpaceString(hex string) string {
+	hsl := HexToHSL(hex)
+	return fmt.Sprintf("%.1f %.1f%% %.1f%%", hsl.H, hsl.S, hsl.L)
+}
+
 // HexToRGBA converts a hex color to an "rgba(r, g, b, a)" string.
 func HexToRGBA(hex string, alpha float64) string {
 	rgb := HexToRGB(hex)

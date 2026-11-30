@@ -19,6 +19,10 @@ import (
 // Windows), processing template variables along the way, and updating user
 // settings.json when present.
 func ApplyVSCodeTheme(fsys embed.FS, templatesDir string, variables map[string]string) error {
+	return NewWriter(fsys, templatesDir).applyVSCodeTheme(variables)
+}
+
+func (w *Writer) applyVSCodeTheme(variables map[string]string) error {
 	home, err := os.UserHomeDir()
 	if runtime.GOOS == "windows" {
 		if h := os.Getenv("HOME"); h != "" {
@@ -35,7 +39,7 @@ func ApplyVSCodeTheme(fsys embed.FS, templatesDir string, variables map[string]s
 		return err
 	}
 
-	if err := processVSCodeExtension(fsys, templatesDir, extensionDir, variables); err != nil {
+	if err := w.processVSCodeExtension(extensionDir, variables); err != nil {
 		return err
 	}
 	log.Printf("VS Code theme extension installed to: %s", extensionDir)
@@ -43,7 +47,7 @@ func ApplyVSCodeTheme(fsys embed.FS, templatesDir string, variables map[string]s
 	if runtime.GOOS == "windows" {
 		cursorExtensionDir := filepath.Join(home, ".cursor", "extensions", "local.theme-aether-1.0.0")
 		if err := platform.EnsureDir(cursorExtensionDir); err == nil {
-			if err := processVSCodeExtension(fsys, templatesDir, cursorExtensionDir, variables); err == nil {
+			if err := w.processVSCodeExtension(cursorExtensionDir, variables); err == nil {
 				log.Printf("Cursor theme extension installed to: %s", cursorExtensionDir)
 			} else {
 				log.Printf("Warning: could not install Cursor extension: %v", err)
@@ -86,7 +90,11 @@ func patchVSCodeUserSettings(settingsPath string) error {
 		}
 		backup := settingsPath + ".aether-backup"
 		if _, bErr := os.Stat(backup); os.IsNotExist(bErr) {
-			_ = platform.CopyFile(settingsPath, backup)
+			if err := platform.CopyFile(settingsPath, backup); err != nil {
+				return fmt.Errorf("back up %s: %w", settingsPath, err)
+			}
+		} else if bErr != nil {
+			return fmt.Errorf("check %s backup: %w", settingsPath, bErr)
 		}
 	} else if !os.IsNotExist(err) {
 		return err

@@ -31,17 +31,28 @@ type customAppConfig struct {
 //	    theme.ini        -> Template file with {color} variables
 //	    post-apply.sh    -> Optional script to run after apply
 func ProcessCustomApps(themeDir string, variables map[string]string) error {
+	hooks, err := PrepareCustomApps(themeDir, variables)
+	for _, hook := range hooks {
+		err = errors.Join(err, hook())
+	}
+	return err
+}
+
+// PrepareCustomApps installs the templates and returns hooks for successful
+// installs. Callers can run them after the rest of a theme has been published.
+func PrepareCustomApps(themeDir string, variables map[string]string) ([]func() error, error) {
 	customDir := platform.CustomDir()
 
 	entries, err := os.ReadDir(customDir)
 	if os.IsNotExist(err) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var errs []error
+	var hooks []func() error
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -52,14 +63,25 @@ func ProcessCustomApps(themeDir string, variables map[string]string) error {
 
 		if err := processCustomApp(appPath, appName, themeDir, variables); err != nil {
 			errs = append(errs, fmt.Errorf("custom app %q: %w", appName, err))
+			continue
+		}
+		postApplyPath := filepath.Join(appPath, "post-apply.sh")
+		if platform.FileExists(postApplyPath) {
+			hooks = append(hooks, func() error {
+				if err := platform.RunAsync("bash", postApplyPath); err != nil {
+					return fmt.Errorf("custom app %q: start post-apply.sh: %w", appName, err)
+				}
+				log.Printf("[%s] Executed post-apply.sh", appName)
+				return nil
+			})
 		}
 	}
 
-	return errors.Join(errs...)
+	return hooks, errors.Join(errs...)
 }
 
 // processCustomApp handles a single custom app directory: reads config.json,
-// processes the template, writes output, creates symlink, and runs post-apply.
+// processes the template, writes output and creates the symlink.
 func processCustomApp(appPath, appName, themeDir string, variables map[string]string) error {
 	// Read config.json
 	configPath := filepath.Join(appPath, "config.json")
@@ -108,15 +130,6 @@ func processCustomApp(appPath, appName, themeDir string, variables map[string]st
 			return fmt.Errorf("install symlink at %s: %w", destPath, err)
 		}
 		log.Printf("[%s] Symlinked -> %s", appName, destPath)
-	}
-
-	// Run post-apply.sh if it exists
-	postApplyPath := filepath.Join(appPath, "post-apply.sh")
-	if platform.FileExists(postApplyPath) {
-		if err := platform.RunAsync("bash", postApplyPath); err != nil {
-			return fmt.Errorf("start post-apply.sh: %w", err)
-		}
-		log.Printf("[%s] Executed post-apply.sh", appName)
 	}
 
 	return nil

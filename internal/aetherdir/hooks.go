@@ -50,11 +50,22 @@ func findHookScript() (string, string) {
 // Hook failures are logged only and never fail the theme apply; the error return
 // is retained for API compatibility and is always nil.
 func RunHook() error {
+	if run := PrepareHook(); run != nil {
+		run()
+	}
+	return nil
+}
+
+// PrepareHook resolves the script for an apply before it enters the reload queue.
+func PrepareHook() func() {
 	scriptPath, shell := findHookScript()
 	if scriptPath == "" {
-		return nil // No hook present - not an error.
+		return nil
 	}
+	return func() { runHook(scriptPath, shell) }
+}
 
+func runHook(scriptPath, shell string) {
 	ctx, cancel := context.WithTimeout(context.Background(), hookTimeout)
 	defer cancel()
 
@@ -64,7 +75,7 @@ func RunHook() error {
 	} else {
 		cmd = exec.CommandContext(ctx, shell, "/c", scriptPath)
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
@@ -73,5 +84,4 @@ func RunHook() error {
 			fmt.Fprintf(os.Stderr, "waifer: hook %s failed: %v\n", scriptPath, err)
 		}
 	}
-	return nil
 }

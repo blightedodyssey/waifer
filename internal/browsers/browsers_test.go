@@ -11,7 +11,7 @@ import (
 func TestDetectChromiumFamily(t *testing.T) {
 	tempDir := t.TempDir()
 	t.Setenv("LOCALAPPDATA", tempDir)
-	
+
 	// Create a Chrome User Data with Default profile
 	chromeDir := filepath.Join(tempDir, "Google", "Chrome", "User Data")
 	defaultProfile := filepath.Join(chromeDir, "Default")
@@ -177,20 +177,25 @@ func TestPatchChromiumPreferences(t *testing.T) {
 	}
 }
 
-func TestPatchChromiumPreferencesSkipsWhenLocked(t *testing.T) {
+func TestPatchChromiumPreferencesIgnoresStaleLockMarker(t *testing.T) {
 	profile := t.TempDir()
 	lockPath := filepath.Join(profile, "LOCK")
 	os.WriteFile(lockPath, []byte("locked"), 0o644)
 	prefsPath := filepath.Join(profile, "Preferences")
-	os.WriteFile(prefsPath, []byte("{}"), 0o644)
+	const original = `{"unrelated":9007199254740993}`
+	os.WriteFile(prefsPath, []byte(original), 0o644)
 
 	vars := map[string]string{"accent": "#ff0000"}
-	err := patchChromiumPreferences(profile, vars)
-	if err == nil {
-		t.Fatal("expected error when LOCK file is present")
+	if err := patchChromiumPreferences(profile, vars); err != nil {
+		t.Fatalf("a stale marker must not turn a successful write into a warning: %v", err)
 	}
-	if !strings.Contains(err.Error(), "LOCK") {
-		t.Errorf("error should mention LOCK, got: %v", err)
+	patched, err := os.ReadFile(prefsPath)
+	if err != nil || !strings.Contains(string(patched), "4294901760") || !strings.Contains(string(patched), "9007199254740993") {
+		t.Fatalf("lost the requested accent or an unrelated preference: %s, %v", patched, err)
+	}
+	backup, err := os.ReadFile(prefsPath + ".aether-backup")
+	if err != nil || string(backup) != original {
+		t.Fatalf("original browser preferences were not backed up: %s, %v", backup, err)
 	}
 }
 
@@ -439,7 +444,9 @@ Default=1
 		"theme_type":   "dark",
 	}
 
-	applied, warnings := ApplyTheme(vars)
+	applied, warnings := applyTheme(vars, func(map[string]string) (int, error) {
+		return 0, nil // never mutate HKCU browser policies in an integration fixture
+	})
 	if len(warnings) > 0 {
 		t.Logf("warnings: %v", warnings)
 	}

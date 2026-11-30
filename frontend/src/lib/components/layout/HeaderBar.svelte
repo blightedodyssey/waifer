@@ -11,6 +11,7 @@
     import Kbd from '$lib/components/shared/Kbd.svelte';
     import ReleaseIndicator from '$lib/components/layout/ReleaseIndicator.svelte';
     import waiferLogo from '../../../assets/waifer-logo.svg';
+    import {getIsWindows} from '$lib/stores/platform.svelte';
     import {
         getOmarchyAvailable,
         initOmarchyCapabilities,
@@ -66,6 +67,11 @@
             icon: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
         },
         {
+            id: 'repackager',
+            label: 'Repackager',
+            icon: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18m-12 5 3 3 3-3m-3-2v5"/>',
+        },
+        {
             id: 'system',
             label: 'Omarchy',
             // Paintbrush / Brush
@@ -73,7 +79,10 @@
         },
     ];
     let visibleTabs = $derived(
-        tabs.filter(tab => tab.id !== 'system' || omarchyAvailable)
+        tabs.filter(tab =>
+            (tab.id !== 'system' || omarchyAvailable) &&
+            (tab.id !== 'repackager' || getIsWindows())
+        )
     );
 </script>
 

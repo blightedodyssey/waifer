@@ -70,6 +70,10 @@ export function CloseIPC() {
   return window['go']['main']['App']['CloseIPC']();
 }
 
+export function ClosePaletteRuntime() {
+  return window['go']['main']['App']['ClosePaletteRuntime']();
+}
+
 export function ComputeVariables(arg1, arg2, arg3) {
   return window['go']['main']['App']['ComputeVariables'](arg1, arg2, arg3);
 }
@@ -84,6 +88,14 @@ export function ContrastRatio(arg1, arg2) {
 
 export function DeleteBlueprint(arg1) {
   return window['go']['main']['App']['DeleteBlueprint'](arg1);
+}
+
+export function DeletePackagedApp(arg1) {
+  return window['go']['main']['App']['DeletePackagedApp'](arg1);
+}
+
+export function DownloadPaletteModel() {
+  return window['go']['main']['App']['DownloadPaletteModel']();
 }
 
 export function DownloadWallhaven(arg1, arg2) {
@@ -114,12 +126,20 @@ export function GenerateGradient(arg1, arg2) {
   return window['go']['main']['App']['GenerateGradient'](arg1, arg2);
 }
 
+export function GenerateMoodPalette(arg1, arg2) {
+  return window['go']['main']['App']['GenerateMoodPalette'](arg1, arg2);
+}
+
 export function GeneratePaletteFromColor(arg1) {
   return window['go']['main']['App']['GeneratePaletteFromColor'](arg1);
 }
 
 export function GetAetherDirStatus() {
   return window['go']['main']['App']['GetAetherDirStatus']();
+}
+
+export function GetBYOKStatus() {
+  return window['go']['main']['App']['GetBYOKStatus']();
 }
 
 export function GetCurrentThemePath() {
@@ -160,6 +180,10 @@ export function GetInitialState() {
 
 export function GetOmarchyCapabilities() {
   return window['go']['main']['App']['GetOmarchyCapabilities']();
+}
+
+export function GetPaletteRuntimeStatus() {
+  return window['go']['main']['App']['GetPaletteRuntimeStatus']();
 }
 
 export function GetPendingExternalImport() {
@@ -238,6 +262,10 @@ export function IsWindows() {
   return window['go']['main']['App']['IsWindows']();
 }
 
+export function LaunchPackagedApp(arg1) {
+  return window['go']['main']['App']['LaunchPackagedApp'](arg1);
+}
+
 export function ListBlueprints() {
   return window['go']['main']['App']['ListBlueprints']();
 }
@@ -248,6 +276,14 @@ export function ListGitHubImages(arg1) {
 
 export function ListInstalledIconThemes() {
   return window['go']['main']['App']['ListInstalledIconThemes']();
+}
+
+export function ListPackagedApps() {
+  return window['go']['main']['App']['ListPackagedApps']();
+}
+
+export function ListSourceFeeds() {
+  return window['go']['main']['App']['ListSourceFeeds']();
 }
 
 export function ListUserTemplates() {
@@ -274,6 +310,22 @@ export function OpenFolderInExplorer(arg1) {
   return window['go']['main']['App']['OpenFolderInExplorer'](arg1);
 }
 
+export function OpenPackagedAppFolder(arg1) {
+  return window['go']['main']['App']['OpenPackagedAppFolder'](arg1);
+}
+
+export function OpenPackagedAppsFolder() {
+  return window['go']['main']['App']['OpenPackagedAppsFolder']();
+}
+
+export function PackageWebUI(arg1) {
+  return window['go']['main']['App']['PackageWebUI'](arg1);
+}
+
+export function PickWebUIIcon() {
+  return window['go']['main']['App']['PickWebUIIcon']();
+}
+
 export function PreviewExtractColors(arg1, arg2, arg3) {
   return window['go']['main']['App']['PreviewExtractColors'](arg1, arg2, arg3);
 }
@@ -282,8 +334,20 @@ export function ReadImageAsDataURL(arg1) {
   return window['go']['main']['App']['ReadImageAsDataURL'](arg1);
 }
 
+export function RebuildPackagedApp(arg1) {
+  return window['go']['main']['App']['RebuildPackagedApp'](arg1);
+}
+
+export function RefineMoodPalette(arg1, arg2) {
+  return window['go']['main']['App']['RefineMoodPalette'](arg1, arg2);
+}
+
 export function RefreshInstalledIconThemes() {
   return window['go']['main']['App']['RefreshInstalledIconThemes']();
+}
+
+export function RemoveDesktopAIAppsSetup() {
+  return window['go']['main']['App']['RemoveDesktopAIAppsSetup']();
 }
 
 export function ResetState() {
@@ -292,6 +356,10 @@ export function ResetState() {
 
 export function SaveAndApplyTheme(arg1) {
   return window['go']['main']['App']['SaveAndApplyTheme'](arg1);
+}
+
+export function SaveBYOK(arg1) {
+  return window['go']['main']['App']['SaveBYOK'](arg1);
 }
 
 export function SaveBlueprint(arg1) {
@@ -318,6 +386,10 @@ export function ScanLocalWallpapers() {
   return window['go']['main']['App']['ScanLocalWallpapers']();
 }
 
+export function ScanSystemTargets() {
+  return window['go']['main']['App']['ScanSystemTargets']();
+}
+
 export function SchedulerDesiredMode(arg1) {
   return window['go']['main']['App']['SchedulerDesiredMode'](arg1);
 }
@@ -342,8 +414,20 @@ export function SetExtractionMode(arg1) {
   return window['go']['main']['App']['SetExtractionMode'](arg1);
 }
 
+export function SetSourceFeedEnabled(arg1, arg2) {
+  return window['go']['main']['App']['SetSourceFeedEnabled'](arg1, arg2);
+}
+
+export function SetTargetGroup(arg1, arg2) {
+  return window['go']['main']['App']['SetTargetGroup'](arg1, arg2);
+}
+
 export function SetWallhavenAPIKey(arg1) {
   return window['go']['main']['App']['SetWallhavenAPIKey'](arg1);
+}
+
+export function SetupDesktopAIApps() {
+  return window['go']['main']['App']['SetupDesktopAIApps']();
 }
 
 export function SnapshotCapture(arg1) {
@@ -364,6 +448,10 @@ export function StartBatchProcessing(arg1, arg2) {
 
 export function StartUpgrade() {
   return window['go']['main']['App']['StartUpgrade']();
+}
+
+export function SyncSourceFeed(arg1) {
+  return window['go']['main']['App']['SyncSourceFeed'](arg1);
 }
 
 export function SyncState(arg1) {

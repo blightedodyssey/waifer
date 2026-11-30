@@ -4,6 +4,7 @@ import {
     getLiveApply,
     getLiveApplySession,
     setApplySaveDialogOpen,
+    setLastApplyMilliseconds,
 } from '$lib/stores/ui.svelte';
 import {
     getIsApplying,
@@ -29,8 +30,9 @@ import {
     setPendingExtractionMode,
     markApplied,
 } from '$lib/stores/theme.svelte';
-import {getSettings} from '$lib/stores/settings.svelte';
-import type {Settings} from '$lib/types/theme';
+import {getSettings, isAppIncluded} from '$lib/stores/settings.svelte';
+import {getIsWindows} from '$lib/stores/platform.svelte';
+import {WINDOWS_SHELL_TARGETS} from '$lib/constants/apps';
 import {
     undo as historyUndo,
     redo as historyRedo,
@@ -63,30 +65,19 @@ function filterNativeAppOverrides(
 
 export function captureApplyRequest() {
     const settings = getSettings();
+    const includedApps = {...settings.includedApps};
+    if (getIsWindows()) {
+        for (const app of [...WINDOWS_SHELL_TARGETS, 'vencord']) {
+            includedApps[app] = isAppIncluded(app, settings);
+        }
+        // Native Windows maps the historical Discord key and Vencord to the
+        // same writer. The visible Vencord switch is authoritative.
+        includedApps.discord = false;
+    }
     return {
         ...getThemeSnapshot(),
-        settings: {...settings, includedApps: {...settings.includedApps}},
+        settings: {...settings, includedApps},
     };
-}
-
-function countTargetedApps(
-    settings: Settings,
-    appOverrides: Record<string, Record<string, string>>
-): number {
-    if (getOmarchyAvailable()) {
-        return Object.values(appOverrides).filter(
-            overrides => Object.keys(overrides).length > 0
-        ).length;
-    }
-    const targeted = new Set(
-        Object.entries(settings.includedApps ?? {})
-            .filter(([, included]) => included)
-            .map(([app]) => app)
-    );
-    for (const [app, overrides] of Object.entries(appOverrides)) {
-        if (Object.keys(overrides).length > 0) targeted.add(app);
-    }
-    return targeted.size;
 }
 
 async function runApply(
@@ -96,7 +87,7 @@ async function runApply(
         updateExisting?: boolean;
         isCurrent?: () => boolean;
     } = {}
-): Promise<{success: boolean; count: number; warnings: string[]} | null> {
+): Promise<{success: boolean; warnings: string[]} | null> {
     const signature = getThemeSignature(request);
     await initOmarchyCapabilities();
     const {ApplyTheme, SaveAndApplyTheme} = await import(
@@ -107,7 +98,6 @@ async function runApply(
         ? filterNativeAppOverrides(request.appOverrides)
         : request.appOverrides;
     const payload = {...request, appOverrides};
-    const count = countTargetedApps(request.settings, appOverrides);
     const result =
         options.name !== undefined
             ? await SaveAndApplyTheme({
@@ -118,6 +108,7 @@ async function runApply(
             : await ApplyTheme(payload as unknown as main.ApplyThemeRequest);
     if (result.success) {
         markApplied(signature);
+        setLastApplyMilliseconds(result.timings?.total_ms ?? null);
         document.documentElement.classList.toggle(
             'light-mode',
             request.lightMode
@@ -125,7 +116,6 @@ async function runApply(
     }
     return {
         success: !!result.success,
-        count,
         warnings: result.warnings ?? [],
     };
 }
@@ -137,19 +127,16 @@ export async function applyTheme(): Promise<void> {
     try {
         const result = await runApply(request);
         if (!result) return;
-        const suffix = result.count
-            ? ` with ${result.count} app override${result.count === 1 ? '' : 's'}`
-            : '';
         if (result.success) {
             if (result.warnings.length > 0) {
                 showToast(
-                    `Theme applied${suffix} · Warning: ${result.warnings.join('; ')}`
+                    `Theme applied · Warning: ${result.warnings.join('; ')}`
                 );
             } else {
-                showToast(`Theme applied${suffix}`);
+                showToast('Theme applied');
             }
         } else {
-            showToast(`Theme files generated${suffix}`);
+            showToast('Theme files generated');
         }
     } catch (e: unknown) {
         const detail =
@@ -221,9 +208,10 @@ export async function saveAndApplyTheme(
         const result = await runApply(request, {name, updateExisting});
         if (!result?.success) return false;
         saveThemeFolder(name, request.wallpaperPath);
-        showToast(
-            updateExisting ? `Applied: ${name}` : `Saved and applied: ${name}`
-        );
+        const message = updateExisting ? `Applied: ${name}` : `Saved and applied: ${name}`;
+        showToast(result.warnings.length
+            ? `${message} · Warning: ${result.warnings.join('; ')}`
+            : message);
         return true;
     } catch (e: unknown) {
         showToast(
@@ -307,10 +295,10 @@ export async function applyThemeLive(): Promise<
         const result = await runApply(request, {isCurrent});
         if (!result) return 'canceled';
         if (result.success && isCurrent()) {
-            const suffix = result.count
-                ? ` with ${result.count} app override${result.count === 1 ? '' : 's'}`
+            const warning = result.warnings.length
+                ? ` · Warning: ${result.warnings.join('; ')}`
                 : '';
-            showToast(`Live preview applied${suffix}`, {
+            showToast(`Live preview applied${warning}`, {
                 duration: LIVE_APPLY_TOAST_MS,
                 action: {label: 'Undo', run: undoAction},
             });

@@ -23,3 +23,19 @@ func Restore() error { return nil }
 
 // IsSupported reports whether the Windows integration is compiled in.
 func IsSupported() bool { return false }
+
+// SetupDesktopAIDebugPorts is Windows-only.
+func SetupDesktopAIDebugPorts() ([]string, error) { return nil, ErrUnsupported }
+
+// RemoveDesktopAIDebugPorts is Windows-only.
+func RemoveDesktopAIDebugPorts() ([]string, error) { return nil, ErrUnsupported }
+
+// ScanSystemTargets lists the catalog with nothing installed: every target
+// in it is a Windows integration.
+func ScanSystemTargets() []TargetInfo {
+	targets := CatalogTargets()
+	for i := range targets {
+		targets[i].Installed = false
+	}
+	return targets
+}

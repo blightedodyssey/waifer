@@ -25,6 +25,7 @@ import {
     saveThemeAsNew,
 } from '$lib/actions/themeActions';
 import {getOmarchyAvailable} from '$lib/stores/omarchy.svelte';
+import {getIsWindows} from '$lib/stores/platform.svelte';
 
 export type Command = {
     id: string;
@@ -82,6 +83,14 @@ export function buildCommands(): Command[] {
             category: 'Navigate',
             keywords: 'saved themes presets',
             run: () => setActiveTab('blueprints'),
+        },
+        {
+            id: 'nav.repackager',
+            label: 'Go to Repackager',
+            category: 'Navigate',
+            keywords: 'WebUI package app Windows desktop URL',
+            run: () => setActiveTab('repackager'),
+            visible: getIsWindows,
         },
         {
             id: 'nav.system',

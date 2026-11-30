@@ -37,26 +37,7 @@ func Detect() map[string]bool {
 		pathExists(yasbConfig) ||
 		(appData != "" && pathExists(filepath.Join(appData, "yasb", "styles.css")))
 
-	// GlazeWM: the YAML config in either the XDG-style or %APPDATA% location.
-	glazeConfigs := []string{}
-	if home != "" {
-		glazeConfigs = append(glazeConfigs,
-			filepath.Join(home, ".config", "glazewm", "config.yaml"),
-			filepath.Join(home, ".config", "glazewm", "config.yml"),
-		)
-	}
-	if appData != "" {
-		glazeConfigs = append(glazeConfigs,
-			filepath.Join(appData, "glazewm", "config.yaml"),
-			filepath.Join(appData, "glazewm", "config.yml"),
-		)
-	}
-	for _, config := range glazeConfigs {
-		if pathExists(config) {
-			result["glazewm"] = true
-			break
-		}
-	}
+	result["glazewm"] = home != "" && pathExists(glazeWMConfigPath(home))
 
 	// Windhawk stylers: the mod registry keys drive all Windows 11 shell
 	// targets, so one scan covers both the aggregate and per-target flags.
@@ -71,6 +52,8 @@ func Detect() map[string]bool {
 	result["win11-file-explorer"] = IsWindhawkModInstalled(WindhawkFileExplorerStyler)
 
 	result["browser"] = len(browsers.Detect().Browsers) > 0
+	// claude.ai is themed inside Chrome, so it follows browser presence.
+	result["claude-web"] = result["browser"]
 
 	if appData != "" {
 		result["discord"] = pathExists(filepath.Join(appData, "discord"))
@@ -79,6 +62,12 @@ func Detect() map[string]bool {
 	if localAppData != "" && pathExists(filepath.Join(localAppData, "Vencord")) {
 		result["vencord"] = true
 	}
+
+	// Desktop AI apps: a launcher (classic exe or Store alias) or a package.
+	result["claude-desktop"] = desktopAILauncher(claudeDesktopTarget) != "" ||
+		(localAppData != "" && globExists(filepath.Join(localAppData, "Packages", "Claude_*")))
+	result["chatgpt-desktop"] = desktopAILauncher(chatGPTDesktopTarget) != "" ||
+		(localAppData != "" && globExists(filepath.Join(localAppData, "Packages", "OpenAI.ChatGPT*")))
 
 	// Harness names are data-driven so newly registered harnesses do not need
 	// another entry here.
@@ -109,6 +98,14 @@ func Detect() map[string]bool {
 	return result
 }
 
+// ScanSystemTargets reports every catalog target (all seven categories) with
+// its install state, theming mode and the config file Waifer writes. It
+// combines the per-target Detect() checks with catalog probes (config
+// directories, PATH and the registry Uninstall keys), which run in parallel.
+func ScanSystemTargets() []TargetInfo {
+	return scanCatalog(Detect())
+}
+
 // detectHomeDir keeps detection testable via HOME/USERPROFILE overrides while
 // still falling back to the OS home directory on a normal Windows desktop.
 func detectHomeDir() string {
@@ -131,4 +128,9 @@ func pathExists(path string) bool {
 	}
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func globExists(pattern string) bool {
+	matches, err := filepath.Glob(pattern)
+	return err == nil && len(matches) > 0
 }

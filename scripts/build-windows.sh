@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Windows port of Aether from any OS with Go + Node + Wails.
+# Build Waifer and its WebUI launcher from Go, Node, and Wails.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,6 +23,11 @@ wails generate module
 echo "==> Building windows/amd64"
 wails build -platform windows/amd64 "$@"
 
+if [[ "$(go env GOHOSTOS)" != windows ]]; then
+    mkdir -p build/bin/runtime
+    GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags '-H=windowsgui' \
+        -o build/bin/runtime/waifer-webui.exe ./cmd/waifer-webui
+fi
+
 echo
-echo "Built build/bin/aether.exe"
-echo "Copy it to a Windows machine and run it (WebView2 runtime required)."
+echo "Built build/bin/waifer.exe and build/bin/runtime/waifer-webui.exe"

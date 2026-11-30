@@ -11,9 +11,16 @@ const defaults: Settings = {
 };
 
 let settings = $state<Settings>({...defaults});
+let settingsLoaded = $state(false);
 
 // Load saved settings on startup
 loadSettings();
+
+// Reload when the backend changes settings.json (e.g. the MCP
+// set_target_group tool). Outside the Wails webview there is no runtime.
+import('../../../wailsjs/runtime/runtime')
+    .then(({EventsOn}) => EventsOn('settings-changed', () => loadSettings()))
+    .catch(() => {});
 
 async function loadSettings() {
     try {
@@ -37,7 +44,7 @@ async function loadSettings() {
             };
             if (
                 settings.selectedNeovimConfig &&
-                !settings.includedApps?.neovim
+                settings.includedApps?.neovim === undefined
             ) {
                 settings = {
                     ...settings,
@@ -52,6 +59,12 @@ async function loadSettings() {
         }
         if (cleanedLegacySettings) persist();
     } catch {}
+    settingsLoaded = true;
+}
+
+/** True once saved settings have been read (or failed to read). */
+export function getSettingsLoaded(): boolean {
+    return settingsLoaded;
 }
 
 function persist() {
@@ -71,28 +84,35 @@ export function updateSettings(partial: Partial<Settings>): void {
     persist();
 }
 
-export function isAppIncluded(app: string): boolean {
-    if (app === 'icons') return settings.includedApps?.icons !== false;
-    // Windows Terminal is the default terminal target on Windows; onboard it
-    // unless the user explicitly disabled it.
-    if (app === 'windows-terminal')
-        return settings.includedApps?.['windows-terminal'] !== false;
-    return !!settings.includedApps?.[app];
+export function isAppIncluded(app: string, config = settings): boolean {
+    const explicit = config.includedApps?.[app];
+    if (explicit !== undefined) return explicit;
+    if (app === 'vencord') return config.includedApps?.discord ?? false;
+    const flag = SPECIAL_APP_FLAGS[app];
+    if (flag) return config[flag];
+    return app === 'icons' || app === 'windows-terminal' || app === 'system';
 }
 
 export function setAppIncluded(app: string, enabled: boolean): void {
     const current = {...(settings.includedApps ?? {})};
-    if (enabled || app === 'icons') {
-        current[app] = enabled;
-    } else {
-        delete current[app];
-    }
+    current[app] = enabled;
 
     const flag = SPECIAL_APP_FLAGS[app];
     updateSettings({
         includedApps: current,
         ...(flag ? {[flag]: enabled} : {}),
     });
+}
+
+/** Sets several targets at once with a single save. */
+export function setAppsIncluded(selection: Record<string, boolean>): void {
+    const current = {...(settings.includedApps ?? {}), ...selection};
+    const flags: Partial<Settings> = {};
+    for (const [app, enabled] of Object.entries(selection)) {
+        const flag = SPECIAL_APP_FLAGS[app];
+        if (flag) flags[flag] = enabled;
+    }
+    updateSettings({includedApps: current, ...flags});
 }
 
 export function toggleAppInclusion(app: string): void {

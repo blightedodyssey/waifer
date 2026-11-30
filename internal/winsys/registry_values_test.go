@@ -1,9 +1,29 @@
 package winsys
 
 import (
+	"bytes"
+	"fmt"
 	"strings"
 	"testing"
+
+	"aether/internal/color"
 )
+
+func TestAccentPaletteNativeLayoutAndTones(t *testing.T) {
+	palette := buildAccentPalette(map[string]string{"accent": "#4070df", "background": "#131321"})
+	if len(palette) != 32 || !bytes.Equal(palette[12:16], []byte{0x40, 0x70, 0xdf, 0}) {
+		t.Fatalf("wrong accent slot or total length: %x", palette)
+	}
+	last := 1.0
+	for i := 0; i < len(palette); i += 4 {
+		hex := fmt.Sprintf("#%02x%02x%02x", palette[i], palette[i+1], palette[i+2])
+		tone := color.HexToOKLCH(hex).L
+		if tone >= last || palette[i+3] != 0 {
+			t.Fatalf("slot %d is not a darker RGB color with reserved zero: %x", i/4, palette[i:i+4])
+		}
+		last = tone
+	}
+}
 
 func registryMap(values []registryValue) map[string]registryValue {
 	out := make(map[string]registryValue, len(values))

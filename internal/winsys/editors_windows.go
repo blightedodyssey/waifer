@@ -4,19 +4,25 @@ package winsys
 
 import (
 	"aether/internal/browsers"
+	"aether/internal/color"
 	"aether/internal/harnesses"
+	"aether/internal/repackager"
 
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 type applyTask struct {
-	run func() ([]string, error)
+	native bool
+	run    func() ([]string, error)
 }
 
 // Apply runs every Windows integration for a theme. Targets are independent,
@@ -25,56 +31,38 @@ type applyTask struct {
 // warning instead of failing the whole theme application.
 func Apply(opts Options) (Result, error) {
 	tasks := make([]applyTask, 0, 6)
-
-	if opts.IncludeSystem && opts.WallpaperPath != "" {
-		tasks = append(tasks, applyTask{run: func() ([]string, error) {
-			if err := SetWallpaper(opts.WallpaperPath); err != nil {
-				return nil, fmt.Errorf("desktop wallpaper: %w", err)
-			}
-			return []string{"wallpaper"}, nil
-		}})
-	}
-
-	// Always write the native .theme file so Personalization > Themes shows
-	// "Aether — <Theme Name>" instead of "Custom".
-	tasks = append(tasks, applyTask{run: func() ([]string, error) {
-		wp := opts.WallpaperPath
-		if wp != "" {
-			wp = managedWallpaperPath(wp)
-		}
-		if err := WriteThemeFile(opts.Variables, wp, opts.LightMode); err != nil {
-			return nil, fmt.Errorf("theme file: %w", err)
-		}
-		return []string{"theme-file"}, nil
-	}})
+	var systemVars map[string]string
+	var systemErr error
 
 	if opts.IncludeSystem {
-		tasks = append(tasks, applyTask{run: func() ([]string, error) {
-			if errs := applySystemColors(opts.Variables, opts.LightMode); len(errs) > 0 {
-				return nil, errors.Join(errs...)
+		systemVars = make(map[string]string, len(opts.Variables)+5)
+		maps.Copy(systemVars, opts.Variables)
+		semantic := color.NewSemantic(systemVars["background"], systemVars["foreground"], systemVars["accent"], systemVars["magenta"], opts.LightMode)
+		systemVars["background"], systemVars["foreground"], systemVars["accent"] = semantic.Base, semantic.Foreground, semantic.Accent
+		systemVars["selection_background"], systemVars["selection_foreground"] = semantic.Selection, semantic.SelectionText
+		tasks = append(tasks, applyTask{native: true, run: func() ([]string, error) {
+			var applied []string
+			wp := opts.WallpaperPath
+			if wp != "" {
+				if err := SetWallpaper(wp); err != nil {
+					systemErr = fmt.Errorf("desktop wallpaper: %w", err)
+					return nil, systemErr
+				}
+				applied = append(applied, "wallpaper")
+				wp = managedWallpaperPath(wp)
 			}
-			// Best-effort DWM caption / border colors for Chrome and File
-			// Explorer windows so they repaint live even while running.
-			_ = ApplyDWMTitlebarAttributes(
-				opts.Variables["accent"],
-				[]string{"Chrome", "CabinetWClass"},
-			)
-			return []string{"accent-color", "light-dark-mode", "chrome-accent", "dwm-titlebars"}, nil
+			if err := publishThemeFile(systemVars, wp, opts.LightMode); err != nil {
+				systemErr = fmt.Errorf("theme file: %w", err)
+				return applied, systemErr
+			}
+			applied = append(applied, "theme-file")
+			if errs := applySystemColors(systemVars, opts.LightMode); len(errs) > 0 {
+				systemErr = errors.Join(errs...)
+				return applied, systemErr
+			}
+			return append(applied, "accent-color", "light-dark-mode"), nil
 		}})
 	}
-
-	// Firefox is optional: no profile simply means Firefox is not installed or
-	// has never been launched, which is not a theme-application failure.
-	tasks = append(tasks, applyTask{run: func() ([]string, error) {
-		applied, err := applyFirefoxThemeIfPresent(opts.Variables)
-		if err != nil {
-			return nil, fmt.Errorf("firefox: %w", err)
-		}
-		if !applied {
-			return nil, nil
-		}
-		return []string{"firefox"}, nil
-	}})
 
 	if opts.IncludeTerminal {
 		tasks = append(tasks, applyTask{run: func() ([]string, error) {
@@ -82,6 +70,19 @@ func Apply(opts Options) (Result, error) {
 				return nil, fmt.Errorf("windows terminal: %w", err)
 			}
 			return []string{"windows-terminal"}, nil
+		}})
+	}
+
+	if opts.IncludeAlacritty {
+		tasks = append(tasks, applyTask{run: func() ([]string, error) {
+			alacrittyDir := filepath.Join(appDataDir(), "alacritty")
+			if !pathExists(filepath.Join(alacrittyDir, "alacritty.toml")) {
+				return nil, errors.New("Alacritty: no alacritty.toml found to import the Waifer colors")
+			}
+			if err := copyFile(filepath.Join(opts.ThemeDir, "alacritty.toml"), filepath.Join(alacrittyDir, "aether-colors.toml")); err != nil {
+				return nil, fmt.Errorf("alacritty: %w", err)
+			}
+			return []string{"alacritty-colors"}, nil
 		}})
 	}
 
@@ -135,12 +136,20 @@ func Apply(opts Options) (Result, error) {
 	// Phase 6: Browser theming (Chrome, Edge, Firefox, etc.).
 	if opts.IncludeBrowser {
 		tasks = append(tasks, applyTask{run: func() ([]string, error) {
-			applied, warnings := ApplyBrowserTheme(opts.Variables)
-			// Live DWM caption / border refresh for any running Chrome windows.
-			_ = ApplyDWMTitlebarAttributes(
-				opts.Variables["accent"],
-				[]string{"Chrome"},
-			)
+			applied, err := applyFirefoxThemeIfPresent(opts.Variables)
+			if err != nil {
+				return nil, fmt.Errorf("firefox: %w", err)
+			}
+			if !applied {
+				return nil, nil
+			}
+			return []string{"firefox"}, nil
+		}})
+		tasks = append(tasks, applyTask{run: func() ([]string, error) {
+			// claude-web.css is rendered into ThemeDir only while the Claude
+			// Web target is on; a missing file clears the claude.ai stylesheet.
+			claudeWebCSS, _ := os.ReadFile(filepath.Join(opts.ThemeDir, "claude-web.css"))
+			applied, warnings := browsers.ApplyChromiumTheme(opts.Variables, string(claudeWebCSS))
 			if len(warnings) > 0 {
 				return applied, errors.New(strings.Join(warnings, "; "))
 			}
@@ -151,7 +160,7 @@ func Apply(opts Options) (Result, error) {
 	// YASB bar theming (opt-in).
 	if opts.IncludeYasb {
 		tasks = append(tasks, applyTask{run: func() ([]string, error) {
-			if err := ApplyYasbTheme(opts.Variables); err != nil {
+			if err := writeYasbTheme(opts.Variables); err != nil {
 				return nil, fmt.Errorf("yasb: %w", err)
 			}
 			return []string{"yasb"}, nil
@@ -161,6 +170,9 @@ func Apply(opts Options) (Result, error) {
 	// GlazeWM window-manager theming (opt-in).
 	if opts.IncludeGlazeWM {
 		tasks = append(tasks, applyTask{run: func() ([]string, error) {
+			if !pathExists(glazeWMConfigPath(detectHomeDir())) {
+				return nil, errors.New("GlazeWM: the v3 config.yaml was not found")
+			}
 			if err := ApplyGlazeWMTheme(opts.Variables); err != nil {
 				return nil, fmt.Errorf("glazewm: %w", err)
 			}
@@ -188,27 +200,100 @@ func Apply(opts Options) (Result, error) {
 		}})
 	}
 
+	for _, target := range []struct {
+		enabled bool
+		app     desktopAITarget
+	}{{opts.IncludeClaudeDesktop, claudeDesktopTarget}, {opts.IncludeChatGPTDesktop, chatGPTDesktopTarget}} {
+		if target.enabled {
+			app := target.app
+			tasks = append(tasks, applyTask{run: func() ([]string, error) { return applyDesktopAITarget(app, opts) }})
+		}
+	}
+
+	if opts.IncludeWebUIApps {
+		tasks = append(tasks, applyTask{run: func() ([]string, error) {
+			if err := repackager.ExportTheme(opts.Variables, opts.LightMode); err != nil {
+				return nil, fmt.Errorf("WebUI apps: %w", err)
+			}
+			return []string{"webui-apps"}, nil
+		}})
+	}
+
+	if len(opts.PaletteTargets) > 0 {
+		tasks = append(tasks, applyTask{run: func() ([]string, error) {
+			return applyPaletteFiles(opts.Variables, opts.PaletteTargets)
+		}})
+	}
+
+	tasks = append(tasks, applyTask{run: func() ([]string, error) {
+		if err := writeLegacyWaiferExports(opts); err != nil {
+			return nil, fmt.Errorf("legacy exports: %w", err)
+		}
+		return nil, nil
+	}})
+
+	res := dispatchApplyTasks(tasks)
+	systemChanged := systemErr == nil && opts.IncludeSystem
+	if systemChanged {
+		res.Notify = func() {
+			notifyColorChange()
+			notifyThemeChange()
+			invokeSetSysColors(systemVars)
+			_ = applyDWMTitlebarColors(systemVars["accent"], opts.LightMode, []string{"CabinetWClass"})
+		}
+	}
+	if opts.IncludeGlobalChrome {
+		systemNotify := res.Notify
+		res.Notify = func() {
+			if systemNotify != nil {
+				systemNotify()
+			}
+			_, _ = ApplyGlobalWindowChrome(opts.Variables, opts.LightMode)
+		}
+		res.Applied = append(res.Applied, "dwm-chrome")
+	}
+	if slices.Contains(res.Applied, "yasb") {
+		res.Reload = reloadYasb
+	}
+	return res, systemErr
+}
+
+func dispatchApplyTasks(tasks []applyTask) Result {
+	start := time.Now()
+	const workers = 4
 	applied := make([][]string, len(tasks))
 	errs := make([]error, len(tasks))
+	finished := make([]time.Duration, len(tasks))
+	pending := make(chan int, len(tasks))
+	for index := range tasks {
+		pending <- index
+	}
+	close(pending)
+
 	var wg sync.WaitGroup
-	for i, task := range tasks {
-		wg.Add(1)
-		go func(i int, task applyTask) {
-			defer wg.Done()
-			applied[i], errs[i] = task.run()
-		}(i, task)
+	for range min(workers, len(tasks)) {
+		wg.Go(func() {
+			for index := range pending {
+				applied[index], errs[index] = tasks[index].run()
+				finished[index] = time.Since(start)
+			}
+		})
 	}
 	wg.Wait()
 
 	var res Result
 	for i := range tasks {
+		if tasks[i].native {
+			res.NativeTime = max(res.NativeTime, finished[i])
+		} else {
+			res.TargetTime = max(res.TargetTime, finished[i])
+		}
 		if errs[i] != nil {
 			res.Warnings = append(res.Warnings, errs[i].Error())
-			continue
 		}
 		res.Applied = append(res.Applied, applied[i]...)
 	}
-	return res, nil
+	return res
 }
 
 // appDataDir returns %APPDATA%, falling back to the conventional path when the

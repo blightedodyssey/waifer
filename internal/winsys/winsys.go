@@ -4,7 +4,10 @@
 // operation is a no-op so the rest of the app can call it unconditionally.
 package winsys
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
 
 // Options describes the parts of Aether's theme state that Windows needs.
 type Options struct {
@@ -19,12 +22,13 @@ type Options struct {
 	ThemeDir string
 	// Toggle targets. System theming (wallpaper + accent + light/dark mode)
 	// follows IncludeSystem; the rest follow the user's app selections.
-	IncludeSystem   bool
-	IncludeTerminal bool
-	IncludeNeovim   bool
-	IncludeZed      bool
-	IncludeDiscord  bool
-	IncludeObsidian bool
+	IncludeSystem    bool
+	IncludeTerminal  bool
+	IncludeAlacritty bool
+	IncludeNeovim    bool
+	IncludeZed       bool
+	IncludeDiscord   bool
+	IncludeObsidian  bool
 	// Phase 4: Windows 11 shell Windhawk styler toggles.
 	IncludeWin11StartMenu     bool
 	IncludeWin11Notifications bool
@@ -33,8 +37,9 @@ type Options struct {
 	// Phase 6: Browser theming (Chrome, Edge, Firefox, etc.).
 	IncludeBrowser bool
 	// YASB and GlazeWM bar / window-manager theming (opt-in).
-	IncludeYasb    bool
-	IncludeGlazeWM bool
+	IncludeYasb      bool
+	IncludeGlazeWM   bool
+	IncludeWebUIApps bool
 	// Phase 7: AI Harness theming (opt-in).
 	IncludeOpencode   bool
 	IncludeHermes     bool
@@ -42,12 +47,25 @@ type Options struct {
 	IncludeClaudeCode bool
 	IncludeJan        bool
 	IncludeAider      bool
+	// Desktop AI apps: DWM chrome plus live CSS over a loopback CDP port.
+	IncludeClaudeDesktop  bool
+	IncludeChatGPTDesktop bool
+	// IncludeGlobalChrome paints every captioned app window's DWM caption
+	// and border after Apply (the "dwm-chrome" target).
+	IncludeGlobalChrome bool
+	// PaletteTargets holds the enabled catalog targets that are themed by a
+	// generated standalone file (see PaletteFileTargetIDs).
+	PaletteTargets map[string]bool
 }
 
 // Result reports what was applied and anything that was skipped.
 type Result struct {
-	Applied  []string `json:"applied"`
-	Warnings []string `json:"warnings"`
+	Applied    []string      `json:"applied"`
+	Warnings   []string      `json:"warnings"`
+	NativeTime time.Duration `json:"-"`
+	TargetTime time.Duration `json:"-"`
+	Notify     func()        `json:"-"`
+	Reload     func()        `json:"-"`
 }
 
 // ErrUnsupported is returned by helpers that only exist on Windows.
@@ -81,4 +99,7 @@ var detectTargetNames = []string{
 	"claude-code",
 	"jan",
 	"aider",
+	"claude-desktop",
+	"chatgpt-desktop",
+	"claude-web",
 }

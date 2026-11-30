@@ -1,10 +1,12 @@
-﻿package winsys
+package winsys
 
 import (
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+
+	"aether/internal/color"
 )
 
 // Registry value types used by the theme transaction.
@@ -15,16 +17,16 @@ const (
 )
 
 const (
-	dwmKey                  = `Software\Microsoft\Windows\DWM`
-	explorerAccentKey       = `Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`
-	personalizeKey          = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
-	chromePolicyKey         = `Software\Policies\Google\Chrome`
-	chromiumPolicyKey       = `Software\Policies\Chromium`
-	bravePolicyKey          = `Software\Policies\BraveSoftware\Brave`
-	vivaldiPolicyKey        = `Software\Policies\Vivaldi`
-	operaPolicyKey          = `Software\Policies\Opera Software`
-	controlPanelColorsKey   = `Control Panel\Colors`
-	colorPrevalenceKey      = "ColorPrevalence"
+	dwmKey                = `Software\Microsoft\Windows\DWM`
+	explorerAccentKey     = `Software\Microsoft\Windows\CurrentVersion\Explorer\Accent`
+	personalizeKey        = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
+	chromePolicyKey       = `Software\Policies\Google\Chrome`
+	chromiumPolicyKey     = `Software\Policies\Chromium`
+	bravePolicyKey        = `Software\Policies\BraveSoftware\Brave`
+	vivaldiPolicyKey      = `Software\Policies\Vivaldi`
+	operaPolicyKey        = `Software\Policies\Opera Software`
+	controlPanelColorsKey = `Control Panel\Colors`
+	colorPrevalenceKey    = "ColorPrevalence"
 )
 
 // registryValue is a single value in the atomic theme transaction. Keeping the
@@ -219,8 +221,10 @@ func buildControlPanelColors(vars map[string]string, lightMode bool) []registryV
 		accent = "#cba6f7"
 	}
 
+	selection, selectionText := nativeSelectionColors(vars, accent, fg)
 	values := []registryValue{
-		stringValue(controlPanelColorsKey, "Hilight", hexToRGBSpace(accent)),
+		stringValue(controlPanelColorsKey, "Hilight", hexToRGBSpace(selection)),
+		stringValue(controlPanelColorsKey, "HilightText", hexToRGBSpace(selectionText)),
 		stringValue(controlPanelColorsKey, "HotTrackingColor", hexToRGBSpace(accent)),
 		stringValue(controlPanelColorsKey, "MenuHilight", hexToRGBSpace(accent)),
 		stringValue(controlPanelColorsKey, "Window", hexToRGBSpace(bg)),
@@ -243,6 +247,18 @@ func buildControlPanelColors(vars map[string]string, lightMode bool) []registryV
 	return values
 }
 
+func nativeSelectionColors(vars map[string]string, accent, foreground string) (string, string) {
+	selection := normalizeHex(vars["selection_background"])
+	if selection == "" {
+		selection = accent
+	}
+	text := normalizeHex(vars["selection_foreground"])
+	if text == "" {
+		text = color.AccessibleText(foreground, selection, 4.5)
+	}
+	return selection, text
+}
+
 // hexToRGBSpace turns "#rrggbb" into "R G B" with decimal components.
 func hexToRGBSpace(hex string) string {
 	r, g, b, err := parseHexColor(hex)
@@ -252,45 +268,36 @@ func hexToRGBSpace(hex string) string {
 	return fmt.Sprintf("%d %d %d", r, g, b)
 }
 
-// buildAccentPalette creates the 32-byte RGBA gradient that Windows 11 Explorer
-// uses for native shell accent coloring (Start button glow, taskbar peek,
-// notification bubbles, etc.).  The palette has 8 slots (4 bytes each:
-// B G R A).  Slots 0â€“2 are light tints, slot 3 is the primary accent,
-// slots 4â€“7 are progressively darker shades.
+// buildAccentPalette produces eight tones in Explorer's RGB + reserved-byte
+// layout. Slot 3 is the original accent, with lighter tones first.
 func buildAccentPalette(vars map[string]string) []byte {
 	accent := normalizeHex(vars["accent"])
 	if accent == "" {
 		return nil
 	}
-	r, g, b, err := parseHexColor(accent)
-	if err != nil {
-		return nil
+	base := color.HexToOKLCH(accent)
+	surface := color.HexToOKLCH(vars["background"])
+	hueTravel := math.Mod(surface.H-base.H+540, 360) - 180
+	if surface.C < 0.01 {
+		hueTravel = 0
 	}
-
-	// Build 8 RGBA entries: B G R A
 	palette := make([]byte, 0, 32)
-	alpha := byte(0xFF)
-
-	// Slot 0 â€” lightest tint (80% white mix)
-	palette = append(palette, mix(b, 255, 0.80), mix(g, 255, 0.80), mix(r, 255, 0.80), alpha)
-	// Slot 1 â€” lighter tint (50% white mix)
-	palette = append(palette, mix(b, 255, 0.50), mix(g, 255, 0.50), mix(r, 255, 0.50), alpha)
-	// Slot 2 â€” light tint (25% white mix)
-	palette = append(palette, mix(b, 255, 0.25), mix(g, 255, 0.25), mix(r, 255, 0.25), alpha)
-	// Slot 3 â€” primary accent (original color)
-	palette = append(palette, b, g, r, alpha)
-	// Slot 4 â€” dark shade (15% black mix)
-	palette = append(palette, mix(b, 0, 0.15), mix(g, 0, 0.15), mix(r, 0, 0.15), alpha)
-	// Slot 5 â€” darker shade (30% black mix)
-	palette = append(palette, mix(b, 0, 0.30), mix(g, 0, 0.30), mix(r, 0, 0.30), alpha)
-	// Slot 6 â€” even darker (45% black mix)
-	palette = append(palette, mix(b, 0, 0.45), mix(g, 0, 0.45), mix(r, 0, 0.45), alpha)
-	// Slot 7 â€” darkest (60% black mix)
-	palette = append(palette, mix(b, 0, 0.60), mix(g, 0, 0.60), mix(r, 0, 0.60), alpha)
-
+	for _, step := range [...]float64{0.8, 0.52, 0.25, 0, -0.15, -0.3, -0.45, -0.6} {
+		hex := accent
+		if step != 0 {
+			limit := 1 - base.L
+			if step < 0 {
+				limit = base.L
+			}
+			weight := math.Abs(step)
+			hex = color.GamutMappedHex(color.OKLCH{
+				L: base.L + limit*step,
+				C: base.C * (1 - 0.6*weight),
+				H: base.H + hueTravel*weight*0.16,
+			})
+		}
+		r, g, b, _ := parseHexColor(hex)
+		palette = append(palette, r, g, b, 0)
+	}
 	return palette
-}
-
-func mix(a, b uint8, weight float64) byte {
-	return byte(math.Round(float64(a)*(1-weight) + float64(b)*weight))
 }

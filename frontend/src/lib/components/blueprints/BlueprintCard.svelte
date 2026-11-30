@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+    import {untrack} from 'svelte';
     import {
         getCachedThumbnail,
         loadThumbnail,
@@ -32,6 +33,7 @@
 
     let wallpaperPath = $derived(blueprint.palette?.wallpaper ?? '');
     let colors = $derived(blueprint.palette?.colors || []);
+    let thumbnail = $derived(wallpaperPath ? getCachedThumbnail(wallpaperPath) : '');
     let isLight = $derived(
         blueprint.palette?.mode
             ? blueprint.palette.mode === 'light'
@@ -39,11 +41,12 @@
     );
 
     $effect(() => {
-        if (wallpaperPath) loadThumbnail(wallpaperPath);
+        const path = wallpaperPath;
+        if (path) untrack(() => void loadThumbnail(path));
     });
 
     function formatDate(ts: number): string {
-        if (!ts) return '';
+        if (!Number.isFinite(ts) || ts <= 0 || ts > 8.64e15) return '';
         return new Date(ts).toLocaleDateString('en-US', {
             month: 'short',
             day: 'numeric',
@@ -63,16 +66,26 @@
     class="bg-bg-secondary border-border hover:border-border-focus flex flex-col border transition-colors"
 >
     <div class="bg-bg-primary flex aspect-video overflow-hidden">
-        {#if wallpaperPath && getCachedThumbnail(wallpaperPath)}
+        {#if thumbnail}
             <img
-                src={getCachedThumbnail(wallpaperPath)}
+                src={thumbnail}
                 alt={blueprint.name}
                 class="h-full w-full object-cover"
             />
         {:else}
-            {#each colors.slice(0, 8) as color}
-                <span class="flex-1" style:background-color={color}></span>
-            {/each}
+            <div
+                class="flex h-full w-full flex-col justify-end gap-3 p-4"
+                style:background-color={colors[0]}
+                style:color={colors[15]}
+                aria-hidden="true"
+            >
+                <span class="truncate text-lg font-semibold">{blueprint.name}</span>
+                <div class="flex gap-1.5">
+                    {#each colors.slice(1, 7) as color}
+                        <span class="h-2 w-5 rounded-full" style:background-color={color}></span>
+                    {/each}
+                </div>
+            </div>
         {/if}
     </div>
 

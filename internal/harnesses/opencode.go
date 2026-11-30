@@ -174,22 +174,17 @@ export const activate = (ctx: any) => {
 	return applied, warnings
 }
 
-// ensurePluginInList inserts pluginURI into data["plugins"] as a string list if
-// it is not already present. It normalises the field so it can be either an
-// array of strings or a comma-separated string.
+// ensurePluginInList also preserves configured plugins with options.
 func ensurePluginInList(data map[string]interface{}, pluginURI string) error {
-	// Make sure plugins field is a []string.
-	var plugins []string
+	var plugins []any
 	if raw, ok := data["plugins"]; ok {
 		switch v := raw.(type) {
 		case []string:
-			plugins = v
-		case []interface{}:
 			for _, item := range v {
-				if s, ok := item.(string); ok {
-					plugins = append(plugins, s)
-				}
+				plugins = append(plugins, item)
 			}
+		case []any:
+			plugins = v
 		case string:
 			for _, s := range strings.Split(v, ",") {
 				s = strings.TrimSpace(s)
@@ -198,21 +193,21 @@ func ensurePluginInList(data map[string]interface{}, pluginURI string) error {
 				}
 			}
 		default:
-			// Unexpected type — overwrite with a clean list rather than fail.
-			plugins = nil
+			return fmt.Errorf("expected OpenCode plugins to be an array or a string, got %T", raw)
 		}
 	}
-	// De-duplicate while checking for existing entry.
-	found := false
 	for _, p := range plugins {
-		if p == pluginURI {
-			found = true
-			break
+		switch entry := p.(type) {
+		case string:
+			if entry == pluginURI {
+				return nil
+			}
+		case map[string]any:
+			if entry["package"] == pluginURI {
+				return nil
+			}
 		}
 	}
-	if !found {
-		plugins = append(plugins, pluginURI)
-	}
-	data["plugins"] = plugins
+	data["plugins"] = append(plugins, pluginURI)
 	return nil
 }
