@@ -205,34 +205,6 @@ func TestApplyOpenCodeCreatesThemeAndUpdatesConfig(t *testing.T) {
 	if _, ok := cli["mcpServers"]; !ok {
 		t.Error("mcpServers was removed from cli.json")
 	}
-
-	// Verify Desktop theme JSON
-	pluginDir := filepath.Join(configDir, "plugins", "aether-theme")
-	desktopPath := filepath.Join(pluginDir, "desktop-theme.json")
-	desktopRaw, err := os.ReadFile(desktopPath)
-	if err != nil {
-		t.Fatalf("desktop theme not created: %v", err)
-	}
-	var desktop map[string]interface{}
-	if err := json.Unmarshal(desktopRaw, &desktop); err != nil {
-		t.Fatal(err)
-	}
-	if desktop["name"] != "Aether" {
-		t.Errorf("desktop theme name = %v, want Aether", desktop["name"])
-	}
-	if desktop["id"] != "aether" {
-		t.Errorf("desktop theme id = %v, want aether", desktop["id"])
-	}
-
-	// Verify GUI plugin index.ts
-	idxPath := filepath.Join(pluginDir, "index.ts")
-	idxRaw, err := os.ReadFile(idxPath)
-	if err != nil {
-		t.Fatalf("plugin index not created: %v", err)
-	}
-	if !strings.Contains(string(idxRaw), "ctx.add(gui.Theme, themeData)") {
-		t.Error("plugin index.ts missing ctx.add(gui.Theme, themeData)")
-	}
 }
 
 func TestApplyOpenCodeSkipsMissing(t *testing.T) {
@@ -251,144 +223,46 @@ func TestApplyOpenCodeSkipsMissing(t *testing.T) {
 	}
 }
 
-func TestApplyOpenCodeRegistersPluginInOpencodeJSON(t *testing.T) {
+// The GUI plugin Aether used to install cannot resolve its imports in
+// OpenCode 2, so applying a theme must leave plugins and server config alone.
+func TestApplyOpenCodeLeavesPluginsAndConfigAlone(t *testing.T) {
 	tmpDir := t.TempDir()
+	localAppData := filepath.Join(tmpDir, "AppData", "Local")
 	t.Setenv("HOME", tmpDir)
 	t.Setenv("USERPROFILE", tmpDir)
-	t.Setenv("LOCALAPPDATA", filepath.Join(tmpDir, "AppData", "Local"))
+	t.Setenv("LOCALAPPDATA", localAppData)
 
 	configDir := filepath.Join(tmpDir, ".config", "opencode")
 	os.MkdirAll(configDir, 0o755)
-
-	// Existing opencode.json with plugins array and sensitive keys
-	cfg := map[string]interface{}{
-		"providers": []string{"openai"},
-		"plugins":   []any{"file:///existing/plugin", map[string]any{"package": "example-plugin", "options": map[string]any{"enabled": true}}},
-		"model":     "gpt-4",
-	}
-	raw, _ := json.Marshal(cfg)
-	os.WriteFile(filepath.Join(configDir, "opencode.json"), raw, 0o644)
-
-	vars := map[string]string{
-		"accent": "#89b4fa", "theme_type": "dark",
-	}
-	applied, warnings := applyOpenCode(vars)
-	if len(warnings) > 0 {
-		t.Logf("warnings: %v", warnings)
-	}
-	found := false
-	for _, a := range applied {
-		if strings.Contains(a, "opencode.json-plugin-registered") {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("expected opencode.json plugin registration in applied list, got: %v", applied)
-	}
-
-	result, err := os.ReadFile(filepath.Join(configDir, "opencode.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var resultMap map[string]interface{}
-	if err := json.Unmarshal(result, &resultMap); err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify providers still present
-	if _, ok := resultMap["providers"]; !ok {
-		t.Error("providers removed from opencode.json")
-	}
-
-	// Verify model still present
-	if resultMap["model"] != "gpt-4" {
-		t.Errorf("model = %v, want gpt-4", resultMap["model"])
-	}
-
-	// Verify plugin got added
-	plugins, ok := resultMap["plugins"].([]interface{})
-	if !ok {
-		t.Fatalf("plugins type = %T, want []interface{}", resultMap["plugins"])
-	}
-	if len(plugins) != 3 {
-		t.Fatalf("plugins len = %d, want 3 with the configured plugin intact", len(plugins))
-	}
-	if plugins[0] != "file:///existing/plugin" {
-		t.Errorf("plugins[0] = %v", plugins[0])
-	}
-	pluginDir := filepath.Join(configDir, "plugins", "aether-theme")
-	expected := "file://" + filepath.ToSlash(pluginDir)
-	configured, ok := plugins[1].(map[string]any)
-	if !ok || configured["package"] != "example-plugin" {
-		t.Fatalf("configured plugin was altered: %v", plugins[1])
-	}
-	if plugins[2] != expected {
-		t.Errorf("plugin URI = %v, want %v", plugins[2], expected)
-	}
-}
-
-func TestApplyOpenCodeRegistersPluginInOpencodeJSONC(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
-	t.Setenv("USERPROFILE", tmpDir)
-	t.Setenv("LOCALAPPDATA", filepath.Join(tmpDir, "AppData", "Local"))
-
-	configDir := filepath.Join(tmpDir, ".config", "opencode")
-	os.MkdirAll(configDir, 0o755)
-
-	// JSONC with comments and trailing comma
-	jsonc := `{
-  // My model settings
+	configs := map[string]string{
+		"opencode.json": `{"model":"gpt-4","plugins":["file:///existing/plugin"]}`,
+		"opencode.jsonc": `{
+  // mine
   "model": "gpt-4",
-  "plugins": [
-    "file:///existing/plugin",
-  ],
-}`
-	os.WriteFile(filepath.Join(configDir, "opencode.jsonc"), []byte(jsonc), 0o644)
+}`,
+	}
+	for name, content := range configs {
+		os.WriteFile(filepath.Join(configDir, name), []byte(content), 0o644)
+	}
 
-	vars := map[string]string{
-		"accent": "#89b4fa", "theme_type": "dark",
-	}
-	applied, warnings := applyOpenCode(vars)
+	_, warnings := applyOpenCode(map[string]string{"accent": "#89b4fa", "theme_type": "dark"})
 	if len(warnings) > 0 {
-		t.Logf("warnings: %v", warnings)
+		t.Fatalf("warnings: %v", warnings)
 	}
-	found := false
-	for _, a := range applied {
-		if strings.Contains(a, "opencode.jsonc-plugin-registered") {
-			found = true
+
+	for name, want := range configs {
+		got, err := os.ReadFile(filepath.Join(configDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != want {
+			t.Errorf("%s changed: %s", name, got)
 		}
 	}
-	if !found {
-		t.Fatalf("expected opencode.jsonc plugin registration in applied list, got: %v", applied)
-	}
-
-	result, err := os.ReadFile(filepath.Join(configDir, "opencode.jsonc"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var resultMap map[string]interface{}
-	if err := json.Unmarshal(result, &resultMap); err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify model still present
-	if resultMap["model"] != "gpt-4" {
-		t.Errorf("model = %v, want gpt-4", resultMap["model"])
-	}
-
-	// Verify plugin got added
-	plugins, ok := resultMap["plugins"].([]interface{})
-	if !ok {
-		t.Fatalf("plugins type = %T, want []interface{}", resultMap["plugins"])
-	}
-	if len(plugins) != 2 {
-		t.Errorf("plugins len = %d, want 2", len(plugins))
-	}
-	pluginDir := filepath.Join(configDir, "plugins", "aether-theme")
-	expected := "file://" + filepath.ToSlash(pluginDir)
-	if plugins[1] != expected {
-		t.Errorf("plugin URI = %v, want %v", plugins[1], expected)
+	for _, dir := range []string{filepath.Join(configDir, "plugins"), filepath.Join(localAppData, "Aether")} {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) {
+			t.Errorf("%s was created (stat error: %v)", dir, err)
+		}
 	}
 }
 
