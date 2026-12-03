@@ -39,18 +39,9 @@ func writeLegacyWaiferExports(opts Options) error {
 		"purple": vars["magenta"], "cyan": vars["cyan"],
 	}
 	if opts.IncludeOpencode {
-		for _, dir := range []string{filepath.Join(home, ".config", "opencode")} {
-			theme := make(map[string]map[string]string)
-			for name, token := range map[string]string{
-				"primary": "accent", "accent": "accent", "text": "fg",
-				"background": "bg", "backgroundPanel": "surface", "border": "accent",
-			} {
-				theme[name] = map[string]string{"dark": token, "light": token}
-			}
-			data := map[string]any{"$schema": "https://opencode.ai", "defs": tokens, "theme": theme}
-			if err := platform.WriteJSON(filepath.Join(dir, "themes", "waifer.json"), data); err != nil {
-				errs = append(errs, err)
-			}
+		path := filepath.Join(home, ".config", "opencode", "themes", "waifer.json")
+		if err := platform.WriteJSON(path, openCodeTheme(tokens, vars)); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if opts.IncludeHermes {
