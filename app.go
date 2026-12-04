@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"aether/internal/aetherdir"
+	"aether/internal/apply"
 	"aether/internal/batch"
 	"aether/internal/blueprint"
 	"aether/internal/browsers"
@@ -50,6 +51,7 @@ type App struct {
 	state        *theme.ThemeState
 	history      *theme.HistoryManager
 	writer       *theme.Writer
+	apply        *apply.Pipeline
 	blueprints   *blueprint.Service
 	favorites    *favorites.Service
 	favExport    *favexport.Exporter
@@ -115,10 +117,12 @@ func (a *App) StartUpgrade() error {
 // NewApp creates a new App instance.
 func NewApp() *App {
 	wh := wallhaven.NewClient()
+	w := theme.NewWriter(EmbeddedTemplates, "templates")
 	return &App{
 		state:        newSeededState(),
 		history:      theme.NewHistoryManager(),
-		writer:       theme.NewWriter(EmbeddedTemplates, "templates"),
+		writer:       w,
+		apply:        apply.New(w),
 		blueprints:   blueprint.NewService(),
 		favorites:    favorites.NewService(),
 		favExport:    favexport.New(wh),
@@ -413,31 +417,6 @@ func (a *App) ApplyTheme(req ApplyThemeRequest) (result *theme.ApplyResult, appl
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	defer func() { recordApplyTiming(result, start) }()
-	if len(req.Palette) < 16 {
-		err := fmt.Errorf("apply theme requires a 16-color palette (got %d)", len(req.Palette))
-		log.Printf("[ApplyTheme] %v", err)
-		return nil, err
-	}
-	for i := 0; i < 16; i++ {
-		if !color.IsHexColor(req.Palette[i]) {
-			err := fmt.Errorf("palette color %d (%q) is not a valid hex color", i, req.Palette[i])
-			log.Printf("[ApplyTheme] %v", err)
-			return nil, err
-		}
-	}
-	if req.WallpaperPath != "" {
-		info, err := os.Stat(req.WallpaperPath)
-		if err != nil {
-			wrapped := fmt.Errorf("wallpaper %q is not accessible: %w", req.WallpaperPath, err)
-			log.Printf("[ApplyTheme] %v", wrapped)
-			return nil, wrapped
-		}
-		if !info.Mode().IsRegular() {
-			wrapped := fmt.Errorf("wallpaper %q is not a regular file", req.WallpaperPath)
-			log.Printf("[ApplyTheme] %v", wrapped)
-			return nil, wrapped
-		}
-	}
 
 	palette, roles := buildColorRoles(req.Palette, req.ExtendedColors)
 
@@ -459,13 +438,12 @@ func (a *App) ApplyTheme(req ApplyThemeRequest) (result *theme.ApplyResult, appl
 		IconTheme:        req.IconTheme,
 	}
 
-	if id, err := snapshot.Capture("apply"); err != nil {
-		log.Printf("[ApplyTheme] snapshot warning: %v", err)
-	} else {
-		log.Printf("[ApplyTheme] snapshot captured: %s", id)
+	res, err := a.apply.Apply(apply.Request{State: state, Settings: req.Settings, Label: "apply", Snapshot: true})
+	if err != nil {
+		log.Printf("[ApplyTheme] %v", err)
+		return nil, err
 	}
-
-	return a.writer.ApplyTheme(state, req.Settings)
+	return res.Apply, nil
 }
 
 // SaveAndApplyThemeRequest is the payload for saving the current state as a
@@ -529,13 +507,13 @@ func (a *App) SaveAndApplyTheme(req SaveAndApplyThemeRequest) (result *theme.App
 	if err := a.writer.GenerateOnly(state, req.Settings, targetDir); err != nil {
 		return nil, fmt.Errorf("save theme: %w", err)
 	}
-	if id, err := snapshot.Capture("apply"); err != nil {
-		log.Printf("[ApplyTheme] snapshot warning: %v", err)
-	} else {
-		log.Printf("[ApplyTheme] snapshot captured: %s", id)
-	}
 
-	return a.writer.ApplyTheme(state, req.Settings)
+	res, err := a.apply.Apply(apply.Request{State: state, Settings: req.Settings, Label: "apply", Snapshot: true})
+	if err != nil {
+		log.Printf("[SaveAndApplyTheme] %v", err)
+		return nil, err
+	}
+	return res.Apply, nil
 }
 
 // ThemeFolderExists checks the output adapter's destination for a saved theme.
@@ -775,7 +753,12 @@ func (a *App) ApplyBlueprint(name string) (result *theme.ApplyResult, applyErr e
 	}
 	a.state.IconTheme = iconTheme
 
-	return a.writer.ApplyTheme(a.state, theme.DefaultApplySettings())
+	res, err := a.apply.Apply(apply.Request{State: a.state, Settings: theme.DefaultApplySettings(), Label: "blueprint:" + name, Snapshot: true})
+	if err != nil {
+		log.Printf("[ApplyBlueprint] %v", err)
+		return nil, err
+	}
+	return res.Apply, nil
 }
 
 // SnapshotCapture creates a configuration snapshot with the given label.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 
+	"aether/internal/apply"
 	"aether/internal/blueprint"
 	"aether/internal/copilot"
 	"aether/internal/pending"
@@ -232,11 +233,11 @@ func (a *App) ConfirmExternalImport(expectedSourceURL string) error {
 		return nil
 	}
 
-	result, err := a.writer.ApplyTheme(a.state, theme.DefaultApplySettings())
+	res, err := a.apply.Apply(apply.Request{State: a.state, Settings: theme.DefaultApplySettings(), Label: "import", Snapshot: true})
 	if err != nil {
 		return fmt.Errorf("apply: %w", err)
 	}
-	if !result.Success {
+	if res.Apply == nil || !res.Apply.Success {
 		return fmt.Errorf("apply returned failure")
 	}
 	a.emitIPCStateChanged()
