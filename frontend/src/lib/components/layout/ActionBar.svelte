@@ -104,6 +104,14 @@
         }
     }
 
+    // One-click undo of the most recent apply. Snapshots arrive newest-first
+    // (loadSnapshots reverses the backend's oldest-first list), so [0] is the
+    // latest captured state.
+    async function rollbackLastApply() {
+        if (snapshots.length === 0) return;
+        await rollbackSnapshot(snapshots[0].id);
+    }
+
     function formatSnapshotTime(iso: string): string {
         try {
             return new Date(iso).toLocaleString();
@@ -678,6 +686,27 @@
                         >
                             Restore snapshot
                         </div>
+                        <button
+                            type="button"
+                            class="text-fg-secondary hover:bg-bg-hover hover:text-fg-primary flex h-[30px] w-full items-center justify-between gap-4 px-3 text-left text-[12px] transition-colors"
+                            role="menuitem"
+                            onclick={() => {
+                                closeMenus();
+                                rollbackLastApply();
+                            }}
+                        >
+                            <span>Rollback last apply</span>
+                            <span
+                                class="text-fg-dimmed font-mono text-[10.5px]"
+                                >{formatSnapshotTime(
+                                    snapshots[0].createdAt
+                                )}</span
+                            >
+                        </button>
+                        <div
+                            class="bg-border mx-2 my-1 h-px"
+                            aria-hidden="true"
+                        ></div>
                         {#each snapshots as snap}
                             <button
                                 type="button"
