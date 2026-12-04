@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"aether/internal/apply"
 	"aether/internal/extraction"
 	"aether/internal/icontheme"
 	"aether/internal/theme"
@@ -139,6 +140,7 @@ func runGenerate(args []string, templatesFS embed.FS) int {
 
 	// Create writer
 	writer := theme.NewWriter(templatesFS, "templates")
+	pipeline := apply.New(writer)
 	state := &theme.ThemeState{
 		Palette:       palette,
 		WallpaperPath: wallpaperPath,
@@ -161,11 +163,12 @@ func runGenerate(args []string, templatesFS embed.FS) int {
 		fmt.Println("Theme files generated successfully")
 	} else {
 		fmt.Println("Applying theme...")
-		result, err := writer.ApplyTheme(state, settings)
+		res, err := pipeline.Apply(apply.Request{State: state, Settings: settings, Label: "generate", Snapshot: true})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Error: Failed to apply theme: %v\n", err)
 			return 1
 		}
+		result := res.Apply
 		if result.Success {
 			timing := &result.Timings
 			timing.ExtractMS = float64(extractElapsed) / float64(time.Millisecond)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
+	"aether/internal/apply"
 	"aether/internal/blueprint"
 	"aether/internal/platform"
 	"aether/internal/theme"
@@ -82,6 +83,7 @@ func applyHeadlessBlueprint(bp *blueprint.Blueprint, templatesFS embed.FS) int {
 	wallpaperPath := resolveWallpaperCLI(bp.Palette)
 
 	writer := theme.NewWriter(templatesFS, "templates")
+	pipeline := apply.New(writer)
 	iconTheme, err := bp.IconThemeSelection()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: Blueprint iconTheme: %v\n", err)
@@ -102,11 +104,12 @@ func applyHeadlessBlueprint(bp *blueprint.Blueprint, templatesFS embed.FS) int {
 	}
 
 	settings := theme.DefaultApplySettings()
-	result, err := writer.ApplyTheme(state, settings)
+	res, err := pipeline.Apply(apply.Request{State: state, Settings: settings, Label: "blueprint:" + bp.Name, Snapshot: true})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error applying theme: %v\n", err)
 		return 1
 	}
+	result := res.Apply
 	for _, w := range result.Warnings {
 		fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
 	}
@@ -156,6 +159,7 @@ func applyHeadlessThemeDir(themeDir string, templatesFS embed.FS) int {
 	}
 
 	writer := theme.NewWriter(templatesFS, "templates")
+	pipeline := apply.New(writer)
 	state := &theme.ThemeState{
 		Palette:        palette,
 		WallpaperPath:  wallpaperPath,
@@ -167,11 +171,12 @@ func applyHeadlessThemeDir(themeDir string, templatesFS embed.FS) int {
 	}
 
 	settings := theme.DefaultApplySettings()
-	result, err := writer.ApplyTheme(state, settings)
+	res, err := pipeline.Apply(apply.Request{State: state, Settings: settings, Label: "headless", Snapshot: true})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error applying theme: %v\n", err)
 		return 1
 	}
+	result := res.Apply
 	for _, w := range result.Warnings {
 		fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
 	}

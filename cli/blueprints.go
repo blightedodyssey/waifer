@@ -6,6 +6,7 @@ import (
 	"os"
 	"sort"
 
+	"aether/internal/apply"
 	"aether/internal/blueprint"
 	"aether/internal/icontheme"
 	"aether/internal/platform"
@@ -135,6 +136,7 @@ func runApplyBlueprint(args []string, templatesFS embed.FS) int {
 	wallpaperPath := resolveWallpaperCLI(bp.Palette)
 
 	writer := theme.NewWriter(templatesFS, "templates")
+	pipeline := apply.New(writer)
 	iconTheme, err := bp.IconThemeSelection()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: Blueprint iconTheme: %v\n", err)
@@ -155,11 +157,12 @@ func runApplyBlueprint(args []string, templatesFS embed.FS) int {
 
 	settings := theme.DefaultApplySettings()
 	fmt.Printf("Applying blueprint: %s\n", bp.Name)
-	result, err := writer.ApplyTheme(state, settings)
+	res, err := pipeline.Apply(apply.Request{State: state, Settings: settings, Label: "blueprint:" + bp.Name, Snapshot: true})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: Failed to apply blueprint: %v\n", err)
 		return 1
 	}
+	result := res.Apply
 
 	if result.Success {
 		fmt.Printf("Applied blueprint: %s\n", bp.Name)

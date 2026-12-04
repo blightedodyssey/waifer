@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"aether/internal/apply"
 	"aether/internal/blueprint"
 	"aether/internal/pending"
 	"aether/internal/theme"
@@ -176,6 +177,7 @@ func runSilentURLApply(imp *pending.Import, templatesFS embed.FS) int {
 	}
 
 	writer := theme.NewWriter(templatesFS, "templates")
+	pipeline := apply.New(writer)
 	if imp.OmarchyThemeName != "" {
 		if err := writer.InstallOmarchyTheme(state, theme.DefaultApplySettings(), imp.OmarchyThemeName); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: install Omarchy theme: %v\n", err)
@@ -185,11 +187,12 @@ func runSilentURLApply(imp *pending.Import, templatesFS embed.FS) int {
 		return 0
 	}
 
-	result, err := writer.ApplyTheme(state, theme.DefaultApplySettings())
+	res, err := pipeline.Apply(apply.Request{State: state, Settings: theme.DefaultApplySettings(), Label: "import", Snapshot: true})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: apply theme: %v\n", err)
 		return 1
 	}
+	result := res.Apply
 	if !result.Success {
 		fmt.Fprintln(os.Stderr, "Error: apply returned failure")
 		return 1

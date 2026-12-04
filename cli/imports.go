@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"aether/internal/apply"
 	"aether/internal/blueprint"
 	"aether/internal/theme"
 	"aether/internal/wallpaper"
@@ -44,6 +45,7 @@ func resolveWallpaperArg(arg string) (string, error) {
 // imported accent/cursor/selection rather than re-deriving them.
 func applyImportedTheme(templatesFS embed.FS, bp *blueprint.Blueprint, palette [16]string, wallpaperPath string, forceLight bool) (*theme.ApplyResult, error) {
 	writer := theme.NewWriter(templatesFS, "templates")
+	pipeline := apply.New(writer)
 	state := theme.NewThemeState()
 	state.WallpaperPath = wallpaperPath
 	state.WallpaperBlur = bp.Palette.WallpaperBlur
@@ -60,7 +62,11 @@ func applyImportedTheme(templatesFS embed.FS, bp *blueprint.Blueprint, palette [
 		return nil, fmt.Errorf("blueprint iconTheme: %w", err)
 	}
 	state.IconTheme = iconTheme
-	return writer.ApplyTheme(state, theme.DefaultApplySettings())
+	res, err := pipeline.Apply(apply.Request{State: state, Settings: theme.DefaultApplySettings(), Label: "import", Snapshot: true})
+	if err != nil {
+		return nil, err
+	}
+	return res.Apply, nil
 }
 
 func runImportBlueprint(args []string, templatesFS embed.FS) int {
