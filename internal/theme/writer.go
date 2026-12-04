@@ -242,10 +242,6 @@ func prepareThemeDir(targetDir string, state *ThemeState) (string, error) {
 	if err := platform.EnsureDir(bgDir); err != nil {
 		return "", fmt.Errorf("create theme backgrounds directory: %w", err)
 	}
-	// Remove Aether-owned output left by versions that supported GTK styling.
-	if err := removeLegacyGTKStylesheet(filepath.Join(targetDir, "gtk.css")); err != nil {
-		return "", err
-	}
 
 	if state.WallpaperPath == "" && state.OriginalWallpaperPath == "" && len(state.AdditionalImages) == 0 {
 		return "", nil
@@ -500,17 +496,9 @@ func (w *Writer) generateOmarchyTheme(state *ThemeState, settings Settings, outp
 	if err := omarchy.MarkManagedTheme(staging); err != nil {
 		return fmt.Errorf("mark Omarchy theme as Aether-managed: %w", err)
 	}
-	if activateName == "" {
-		return replaceThemeDir(staging, outputPath, nil)
-	}
-
-	wallpaperDest := ""
-	if wallpaperPath != "" {
-		wallpaperDest = filepath.Join(outputPath, "backgrounds", filepath.Base(wallpaperPath))
-	}
-	return omarchy.ActivateThemeWithInstall(activateName, wallpaperDest, func(activate func() error) error {
-		return replaceThemeDir(staging, outputPath, activate)
-	})
+	// Waifer only generates the Omarchy v4 bundle on Windows; activation is a
+	// native Omarchy (Linux) runtime concern and is never invoked here.
+	return replaceThemeDir(staging, outputPath, nil)
 }
 
 // ApplyTheme generates all theme files and applies the theme to the system.
@@ -541,21 +529,6 @@ func (w *Writer) ApplyTheme(state *ThemeState, settings Settings) (result *Apply
 		log.Printf("[ApplyTheme] validateTemplateInputs error: %v", err)
 		return &ApplyResult{Success: false, IsOmarchy: IsOmarchyInstalled(), ThemePath: platform.ThemeDir(), Error: err.Error()}, err
 	}
-	if err := RetireLegacyGTKStylesheets(); err != nil {
-		log.Printf("Warning: legacy GTK stylesheet cleanup failed: %v", err)
-	}
-
-	isOmarchy := IsOmarchyInstalled()
-	if isOmarchy {
-		themeDir := platform.OmarchyThemeDir()
-		if err := w.generateOmarchyTheme(state, settings, themeDir, "aether"); err != nil {
-			log.Printf("[ApplyTheme] generateOmarchyTheme error: %v", err)
-			return &ApplyResult{Success: false, IsOmarchy: true, ThemePath: themeDir, Error: err.Error()}, err
-		}
-		timings.RenderMS = milliseconds(time.Since(renderStart))
-		return &ApplyResult{Success: true, IsOmarchy: true, ThemePath: themeDir}, nil
-	}
-
 	themeDir := platform.ThemeDir()
 	if _, err := prepareThemeDir(themeDir, state); err != nil {
 		log.Printf("[ApplyTheme] prepareThemeDir error: %v", err)

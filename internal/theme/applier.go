@@ -55,13 +55,9 @@ func IsImageFile(path string) bool {
 	return wallpaper.IsImageFile(path)
 }
 
-// ClearTheme removes Aether's standalone override and restores the last native
-// Omarchy theme that was active before an Aether-managed theme.
+// ClearTheme removes Aether's standalone override and restores the Windows
+// settings captured before the last apply.
 func ClearTheme() error {
-	if err := RetireLegacyGTKStylesheets(); err != nil {
-		return fmt.Errorf("retire legacy GTK stylesheets: %w", err)
-	}
-
 	// Delete Aether override CSS file in theme dir (cross-platform)
 	overrideCss := filepath.Join(platform.ThemeDir(), "aether.override.css")
 	if err := platform.DeleteFile(overrideCss); err != nil {
@@ -71,11 +67,7 @@ func ClearTheme() error {
 	if err := winsys.Restore(); err != nil {
 		log.Printf("Warning: could not restore Windows settings: %v", err)
 	}
-
-	if !IsOmarchyInstalled() {
-		return nil
-	}
-	return omarchy.RevertTheme()
+	return nil
 }
 
 // MapColorsToRoles converts a 16-color palette into template ColorRoles.

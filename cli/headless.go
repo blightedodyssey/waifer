@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 
 	"aether/internal/blueprint"
-	"aether/internal/omarchy"
 	"aether/internal/platform"
 	"aether/internal/theme"
 	"aether/internal/winsys"
@@ -60,19 +58,6 @@ func runHeadlessTheme(args []string, templatesFS embed.FS) int {
 	themeDir := filepath.Join(platform.SavedThemesDir(), name)
 	if _, err := os.Stat(themeDir); err == nil {
 		return applyHeadlessThemeDir(themeDir, templatesFS)
-	}
-
-	// Try Omarchy theme
-	if omarchy.IsInstalled() {
-		omarchyDir := filepath.Join(omarchy.UserThemesDir(), name)
-		if _, err := os.Stat(omarchyDir); err == nil {
-			if err := omarchy.ActivateTheme(name, ""); err != nil {
-				fmt.Fprintf(os.Stderr, "Error activating Omarchy theme: %v\n", err)
-				return 1
-			}
-			fmt.Printf("Activated Omarchy theme: %s\n", name)
-			return 0
-		}
 	}
 
 	fmt.Fprintf(os.Stderr, "Error: Theme or blueprint %q not found\n", name)
@@ -206,16 +191,9 @@ func runHeadlessWallpaper(args []string) int {
 		return 1
 	}
 
-	if runtime.GOOS == "windows" {
-		if err := winsys.SetWallpaper(path); err != nil {
-			fmt.Fprintf(os.Stderr, "Error setting wallpaper: %v\n", err)
-			return 1
-		}
-	} else {
-		if err := omarchy.SetBackground(path); err != nil {
-			fmt.Fprintf(os.Stderr, "Error setting wallpaper: %v\n", err)
-			return 1
-		}
+	if err := winsys.SetWallpaper(path); err != nil {
+		fmt.Fprintf(os.Stderr, "Error setting wallpaper: %v\n", err)
+		return 1
 	}
 	fmt.Printf("Wallpaper set: %s\n", path)
 	return 0
@@ -229,28 +207,6 @@ func runHeadlessList() int {
 		for _, e := range entries {
 			if e.IsDir() {
 				names = append(names, e.Name())
-			}
-		}
-	}
-
-	// List Omarchy themes
-	if omarchy.IsInstalled() {
-		if entries, err := os.ReadDir(omarchy.UserThemesDir()); err == nil {
-			for _, e := range entries {
-				if e.IsDir() {
-					name := e.Name()
-					// Deduplicate with saved themes
-					found := false
-					for _, n := range names {
-						if n == name {
-							found = true
-							break
-						}
-					}
-					if !found {
-						names = append(names, name)
-					}
-				}
 			}
 		}
 	}

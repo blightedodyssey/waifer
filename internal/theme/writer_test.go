@@ -82,36 +82,6 @@ func TestPrepareThemeDirCopiesWallpaperVariants(t *testing.T) {
 	}
 }
 
-func TestPrepareThemeDirRemovesLegacyGTKStylesheet(t *testing.T) {
-	targetDir := t.TempDir()
-	legacyFile := filepath.Join(targetDir, "gtk.css")
-	if err := os.WriteFile(legacyFile, []byte(legacyGTKMarker), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := prepareThemeDir(targetDir, &ThemeState{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(legacyFile); !os.IsNotExist(err) {
-		t.Errorf("legacy GTK stylesheet still exists: %v", err)
-	}
-}
-
-func TestPrepareThemeDirPreservesUnownedGTKStylesheet(t *testing.T) {
-	targetDir := t.TempDir()
-	userFile := filepath.Join(targetDir, "gtk.css")
-	if err := os.WriteFile(userFile, []byte("user styles"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := prepareThemeDir(targetDir, &ThemeState{}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(userFile); err != nil {
-		t.Errorf("unowned GTK stylesheet was removed: %v", err)
-	}
-}
-
 func TestProcessOmarchyV4TemplatesKeepsIconsTheme(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 

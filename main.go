@@ -4,11 +4,9 @@ import (
 	"embed"
 	"fmt"
 	"os"
-	"runtime"
 	"strings"
 
 	"aether/cli"
-	"aether/internal/platform"
 	"aether/internal/theme"
 	"aether/ipc"
 
@@ -63,15 +61,6 @@ func main() {
 	if ipc.IsRunning() {
 		fmt.Fprintln(os.Stderr, "Waifer is already running. Use IPC commands to control it.")
 		os.Exit(1)
-	}
-
-	// Work around WebKitGTK + NVIDIA Wayland protocol error (Protocol error 71).
-	// NVIDIA's DMA-BUF/drm_syncobj implementation can crash WebKitGTK's
-	// compositor on Wayland. Disabling compositing mode prevents the crash.
-	if runtime.GOOS == "linux" && platform.IsNvidiaWayland() {
-		if os.Getenv("WEBKIT_DISABLE_COMPOSITING_MODE") == "" {
-			os.Setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1")
-		}
 	}
 
 	// Parse GUI-specific flags

@@ -16,19 +16,19 @@ import (
 	"aether/ipc"
 )
 
-// runHandleURL parses an aether:// URL, downloads any referenced HTTPS assets,
-// and either hands them to a running GUI (via IPC) or stages them in the
-// pending-import file and launches the GUI.
+// runHandleURL parses a waifer:// (or legacy aether://) URL, downloads any
+// referenced HTTPS assets, and either hands them to a running GUI (via IPC) or
+// stages them in the pending-import file and launches the GUI.
 //
 // Supported scheme:
 //
-//	aether://apply?external_theme=https://…/theme.json
-//	aether://apply?colors=https://…/colors.toml
-//	aether://apply?wallpaper=https://…/wp.jpg
-//	aether://apply?colors=…&wallpaper=…
+//	waifer://apply?external_theme=https://…/theme.json
+//	waifer://apply?colors=https://…/colors.toml
+//	waifer://apply?wallpaper=https://…/wp.jpg
+//	waifer://apply?colors=…&wallpaper=…
 func runHandleURL(args []string, templatesFS embed.FS) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: aether --handle-url <aether://...>")
+		fmt.Fprintln(os.Stderr, "Usage: waifer --handle-url <waifer://...>")
 		return 1
 	}
 
@@ -38,8 +38,10 @@ func runHandleURL(args []string, templatesFS embed.FS) int {
 		fmt.Fprintf(os.Stderr, "Error: invalid URL: %v\n", err)
 		return 1
 	}
-	if u.Scheme != "aether" {
-		fmt.Fprintf(os.Stderr, "Error: expected aether:// scheme, got %q\n", u.Scheme)
+	// "waifer" is the current scheme; "aether" is accepted for back-compat with
+	// links minted by the upstream Linux app.
+	if u.Scheme != "waifer" && u.Scheme != "aether" {
+		fmt.Fprintf(os.Stderr, "Error: expected waifer:// (or aether://) scheme, got %q\n", u.Scheme)
 		return 1
 	}
 

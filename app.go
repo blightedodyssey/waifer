@@ -156,9 +156,6 @@ func newSeededState() *theme.ThemeState {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	_ = platform.EnsureAllDirs()
-	if err := theme.RetireLegacyGTKStylesheets(); err != nil {
-		log.Printf("retire legacy GTK stylesheets: %v", err)
-	}
 	if err := installDefaultWallpapers(); err != nil {
 		log.Printf("install default wallpapers: %v", err)
 	}
@@ -180,8 +177,8 @@ func (a *App) startup(ctx context.Context) {
 	// (e.g. browser clicked waifer:// while Waifer was closed).
 	a.loadPendingImport()
 
-	// Start system tray (Windows + Linux; noop on other platforms)
-	if runtime.GOOS == "windows" || runtime.GOOS == "linux" {
+	// Start system tray (Windows only).
+	if runtime.GOOS == "windows" {
 		a.startTray()
 	}
 }
@@ -521,23 +518,13 @@ func (a *App) SaveAndApplyTheme(req SaveAndApplyThemeRequest) (result *theme.App
 		state.AppOverrides = make(map[string]map[string]string)
 	}
 
-	isOmarchy := theme.IsOmarchyInstalled()
 	targetDir := filepath.Join(platform.SavedThemesDir(), name)
-	if isOmarchy {
-		targetDir = filepath.Join(omarchy.UserThemesDir(), name)
-		if !req.UpdateExisting && omarchy.ThemeExists(name) {
-			return nil, fmt.Errorf("Omarchy theme %q already exists", name)
-		}
-	}
 	if _, err := os.Stat(targetDir); err == nil {
 		if !req.UpdateExisting {
 			return nil, fmt.Errorf("theme folder %q already exists", name)
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("check theme folder: %w", err)
-	}
-	if isOmarchy {
-		return a.writer.SaveAndApplyOmarchyTheme(state, req.Settings, name)
 	}
 	if err := a.writer.GenerateOnly(state, req.Settings, targetDir); err != nil {
 		return nil, fmt.Errorf("save theme: %w", err)
@@ -558,9 +545,6 @@ func (a *App) ThemeFolderExists(name string) bool {
 		return false
 	}
 	root := platform.SavedThemesDir()
-	if omarchy.IsInstalled() {
-		root = omarchy.UserThemesDir()
-	}
 	info, err := os.Stat(filepath.Join(root, name))
 	return err == nil && info.IsDir()
 }
@@ -589,10 +573,7 @@ func (a *App) ApplyWallpaperOnly(path string) error {
 	if err := wallpaper.ValidateImageFile(path); err != nil {
 		return err
 	}
-	if runtime.GOOS == "windows" {
-		return winsys.SetWallpaper(path)
-	}
-	return omarchy.SetBackground(path)
+	return winsys.SetWallpaper(path)
 }
 
 // ClearTheme removes the Waifer theme and reverts to the default.
@@ -1228,13 +1209,14 @@ func (a *App) LoadOmarchyThemes() ([]omarchy.Theme, error) {
 	return omarchy.LoadAllThemes()
 }
 
-// ApplyOmarchyThemeByName activates an existing theme through Omarchy without
-// processing it through Waifer templates.
+// ApplyOmarchyThemeByName activates an existing theme through Omarchy. Native
+// Omarchy activation is a Linux-only runtime path; on Windows there is nothing
+// to activate, so this reports the theme is available for editing/export only.
 func (a *App) ApplyOmarchyThemeByName(name string) error {
 	if !omarchy.ThemeExists(name) {
 		return fmt.Errorf("Omarchy theme %q is available for editing only", name)
 	}
-	return omarchy.ActivateTheme(name, "")
+	return fmt.Errorf("activating native Omarchy themes is not supported on Windows")
 }
 
 // IsOmarchyInstalled returns true if the current system has Omarchy.
@@ -1663,9 +1645,6 @@ func (a *App) GetTemplateColors() map[string][]string {
 			continue
 		}
 		if runtime.GOOS != "windows" && windowsOnlyApps[appName] {
-			continue
-		}
-		if omarchy.IsInstalled() && !theme.SupportsOmarchyOverride(appName) {
 			continue
 		}
 		content, err := template.ReadTemplate(EmbeddedTemplates, "templates", f)
